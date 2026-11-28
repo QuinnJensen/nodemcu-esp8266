@@ -10,10 +10,11 @@ This file maintains the active grounding and build state for the **Firmware Miss
 *   **Python Version:** Python 3.12.3
 
 ## 2. Project Architecture & Configurations
-The project contains a modular shared library under `lib/shared` and three firmware sketches in the `sketches` directory:
-1.  **sensors** (`sketches/sensors`): DS18B20 temperature scanning, water analog probe sampling, and MQTT telemetry publishing.
-2.  **water_heater** (`sketches/water_heater`): High-priority water heating control featuring async MQTT communication.
-3.  **uhf_modulator** (`sketches/uhf_modulator`): Jitter-free high-frequency SSR controller with a 120Hz Timer1 ISR and Bresenham scheduling.
+The project contains a modular shared library under `lib/shared` and four firmware sketches in the `sketches` directory:
+1.  **sensors** (`sketches/sensors`): DS18B20 temperature scanning, water analog probe sampling, and MQTT telemetry publishing (ESP8266).
+2.  **sensors_esp32c3** (`sketches/sensors_esp32c3`): ESP32-C3 SuperMini 0.42" OLED port of `sensors` (DS18B20 1-Wire, MQTT, Web UI, Prometheus `/metrics`, HTTP/ArduinoOTA, 72×40 `U8g2` display).
+3.  **water_heater** (`sketches/water_heater`): High-priority water heating control featuring async MQTT communication.
+4.  **uhf_modulator** (`sketches/uhf_modulator`): Jitter-free high-frequency SSR controller with a 120Hz Timer1 ISR and Bresenham scheduling.
 
 ## 3. Migration Actions Completed
 *   **Instruction File Migration:** Renamed the legacy `GEMINI.md` to `ANTIGRAVITY.md` as part of migrating the codebase context to the Antigravity assistant.
@@ -48,10 +49,16 @@ The project contains a modular shared library under `lib/shared` and three firmw
     *   Added boot-time `D2` (`GPIO4`) register/mode self-checks (`[1W-GPIO]`, including `D1`/`D7` comparison) and 3-pass `scanSensors()` diagnostics (`[1W-SCAN]`).
 *   **Switchable Simulated Sensors:** Synthetic fallback sensors (`sensor1..3`) are gated behind `simulated_sensors_enabled` (default `false`) in `AppConfig` and toggled via `/api/config/features` / Settings UI. When `false` (default) and no physical sensors are present, `sensorcount` is `0` and `simulated` is `false` so real-time dashboards are not polluted with noise.
 *   **MQTT Publish Stack Hardening:** Heap-allocated the `mqttbuffersize` buffer in `publishJsonDocToTopic()` (`lib/shared/mqtt_client.cpp`).
+*   **ESP32-C3 SuperMini 0.42" OLED Port (`sensors_esp32c3`):**
+    *   Added `lib/shared/platform_compat.h` and `#ifdef ESP32` / `#ifdef DISPLAY_72X40` support across `lib/shared` (`app_state`, `display_ui`, `metrics_server`, `mqtt_client`, `ota_update`, `sensor_bus`, `web_ui`, `wifi_portal`) and `lib/OneWire/OneWire.cpp` (ESP32 critical-section scoping in `reset()` and `measureBusRiseTimeUs()`), preserving all ESP8266 builds.
+    *   Created `sketches/sensors_esp32c3/` sharing `data/`, `scripts/`, `mqtt_commands.*`, `mqtt_publish.*`, and `scheduler.*` via symlinks, using `U8g2` (`U8G2_SSD1306_72X40_ER_F_HW_I2C` on `SDA=5`, `SCL=6`), `min_spiffs.csv` partitions, and USB CDC serial.
+    *   Backed up factory firmware (`firmware_backup_esp32c3_146393761E74.bin`), flashed firmware and LittleFS, and verified live Wi-Fi/MQTT/Web UI operation at `192.168.0.166`.
 
 ## 4. Environment-Specific Commands
 To run PlatformIO commands from the project root directory:
 *   Build sensors: `pio run -e sensors`
+*   Build sensors (ESP32-C3): `pio run -e sensors_esp32c3`
+*   Upload ESP32-C3 LittleFS: `pio run -d sketches/sensors_esp32c3 -t uploadfs`
 *   Build heater: `pio run -e water_heater`
 *   Build UHF modulator: `pio run -e uhf_modulator`
 *   Build LittleFS image: `cd sketches/<sketch> && pio run -t buildfs`

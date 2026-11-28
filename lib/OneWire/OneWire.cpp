@@ -206,12 +206,12 @@ uint8_t CRIT_TIMING OneWire::reset(void)
 	lastResetDrivenLowOk = (DIRECT_READ(reg, mask) == 0);
 	interrupts();
 	delayMicroseconds(470);
-	noInterrupts();
-	DIRECT_MODE_INPUT(reg, mask);	// allow it to float
 	// Poll presence window across 0..200us in 2us steps
 	uint16_t lowSamples = 0;
 	uint16_t pStart = 0xFFFF;
 	uint16_t pEnd = 0xFFFF;
+	noInterrupts();
+	DIRECT_MODE_INPUT(reg, mask);	// allow it to float
 	for (uint16_t t = 0; t <= 200; t += 2) {
 		uint8_t level = DIRECT_READ(reg, mask);
 		if (!level) {
@@ -293,53 +293,57 @@ uint16_t CRIT_TIMING OneWire::measureBusRiseTimeUs(void)
 	IO_REG_TYPE mask IO_REG_MASK_ATTR = bitmask;
 	__attribute__((unused)) volatile IO_REG_TYPE *reg IO_REG_BASE_ATTR = baseReg;
 
+	uint16_t ret = 0xFFFF;
+	bool needDelay = false;
+
 	noInterrupts();
 	DIRECT_MODE_INPUT(reg, mask);
 	delayMicroseconds(5);
-	if (!DIRECT_READ(reg, mask)) {
-		interrupts();
-		return 0xFFFF; // Bus stuck low
-	}
-	DIRECT_WRITE_LOW(reg, mask);
-	DIRECT_MODE_OUTPUT(reg, mask);
-	delayMicroseconds(4);
 	if (DIRECT_READ(reg, mask)) {
-		DIRECT_MODE_INPUT(reg, mask);
-		interrupts();
-		return 0xFFFD; // Stuck high even while driven low
-	}
-	DIRECT_MODE_INPUT(reg, mask);
+		DIRECT_WRITE_LOW(reg, mask);
+		DIRECT_MODE_OUTPUT(reg, mask);
+		delayMicroseconds(4);
+		if (DIRECT_READ(reg, mask)) {
+			DIRECT_MODE_INPUT(reg, mask);
+			ret = 0xFFFD; // Stuck high even while driven low
+		} else {
+			DIRECT_MODE_INPUT(reg, mask);
+			needDelay = true;
 #ifdef ARDUINO_ARCH_ESP8266
-	uint32_t startCycles = ESP.getCycleCount();
-	const uint32_t cyclesPerUs = (F_CPU / 1000000UL);
-	const uint32_t maxCycles = 100UL * cyclesPerUs;
-	uint32_t elapsed = 0;
-	while (!DIRECT_READ(reg, mask)) {
-		elapsed = ESP.getCycleCount() - startCycles;
-		if (elapsed >= maxCycles) {
-			interrupts();
-			delayMicroseconds(80);
-			return 0xFFFE; // Timeout (>100us)
-		}
-	}
-	elapsed = ESP.getCycleCount() - startCycles;
-	interrupts();
-	delayMicroseconds(80);
-	return (uint16_t)((elapsed + cyclesPerUs - 1) / cyclesPerUs);
+			uint32_t startCycles = ESP.getCycleCount();
+			const uint32_t cyclesPerUs = (F_CPU / 1000000UL);
+			const uint32_t maxCycles = 100UL * cyclesPerUs;
+			uint32_t elapsed = 0;
+			bool timedOut = false;
+			while (!DIRECT_READ(reg, mask)) {
+				elapsed = ESP.getCycleCount() - startCycles;
+				if (elapsed >= maxCycles) {
+					timedOut = true;
+					break;
+				}
+			}
+			if (timedOut) {
+				ret = 0xFFFE; // Timeout (>100us)
+			} else {
+				elapsed = ESP.getCycleCount() - startCycles;
+				ret = (uint16_t)((elapsed + cyclesPerUs - 1) / cyclesPerUs);
+			}
 #else
-	uint16_t us = 0;
-	while (!DIRECT_READ(reg, mask)) {
-		if (++us >= 100) {
-			interrupts();
-			delayMicroseconds(80);
-			return 0xFFFE;
+			uint16_t us = 0;
+			while (!DIRECT_READ(reg, mask)) {
+				if (++us >= 100) {
+					us = 0xFFFE;
+					break;
+				}
+				delayMicroseconds(1);
+			}
+			ret = us;
+#endif
 		}
-		delayMicroseconds(1);
 	}
 	interrupts();
-	delayMicroseconds(80);
-	return us;
-#endif
+	if (needDelay) delayMicroseconds(80);
+	return ret;
 }
 
 //

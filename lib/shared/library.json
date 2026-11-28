@@ -5,7 +5,7 @@
   "keywords": ["esp8266", "nodemcu", "mqtt", "wifi", "littlefs"],
   "license": "MIT",
   "frameworks": "arduino",
-  "platforms": "espressif8266",
+  "platforms": ["espressif8266", "espressif32"],
   "build": {
     "srcDir": ".",
     "includeDir": "."

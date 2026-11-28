@@ -2,7 +2,9 @@
 #include "app_state.h"
 #include "app_config.h"
 #include "sensor_bus.h"
+#ifdef SHARED_LIB_USE_WATER_PROBE
 #include "water_probe.h"
+#endif
 #include "mqtt_publish.h"
 #include "util.h"
 #include "display_ui.h"
@@ -38,9 +40,11 @@ void handleCommandJson(const String& payload) {
       readTemperatures();
       lastSensorSampleMs = millis();
     }
+#ifdef SHARED_LIB_USE_WATER_PROBE
     if (config.waterProbeEnabled) {
       beginWaterSample();
     }
+#endif
     publishAggregateStatus();
     if (config.sensorNetworkEnabled) {
       publishPerSensorStatuses();
@@ -51,6 +55,7 @@ void handleCommandJson(const String& payload) {
   }
 
   if (!strcmp(command, "water") || !strcmp(command, "waterstatus")) {
+#ifdef SHARED_LIB_USE_WATER_PROBE
     if (!config.waterProbeEnabled) {
       publishCommandResult("water", false, "Water probe feature is disabled");
       setStatusMessage("water disabled", 1500);
@@ -61,6 +66,11 @@ void handleCommandJson(const String& payload) {
     setStatusMessage("water queued", 1500);
     consoleLog(CLOG_INFO, "[CMD] water: probe sample queued.");
     return;
+#else
+    publishCommandResult("water", false, "Water probe not supported on this target");
+    setStatusMessage("no water probe", 1500);
+    return;
+#endif
   }
 
   lastRxType = "command_ignored";

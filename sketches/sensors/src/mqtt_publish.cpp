@@ -1,11 +1,13 @@
 // mqtt_publish.cpp -- sensor/water domain publish functions
 #include "mqtt_publish.h"
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include <ArduinoJson.h>
 #include "app_state.h"
 #include "app_config.h"
 #include "sensor_names.h"
+#ifdef SHARED_LIB_USE_WATER_PROBE
 #include "water_probe.h"
+#endif
 #include "sensor_bus.h"
 #include "util.h"
 #include "mqtt_client.h"
@@ -23,7 +25,7 @@ void publishAggregateStatus() {
   DynamicJsonDocument doc(2560);
   doc["type"]             = "status";
   doc["id"]               = safeDeviceId();
-  doc["chipid"]           = String(ESP.getChipId(), HEX);
+  doc["chipid"]           = getChipIdHex();
   doc["mac"]              = WiFi.macAddress();
   doc["online"]           = true;
   doc["build_version"]    = buildVersion;
@@ -46,9 +48,11 @@ void publishAggregateStatus() {
   String ts = currentTimestampString();
   if (ts.length()) doc["timestamp"] = ts;
 
+#ifdef SHARED_LIB_USE_WATER_PROBE
   if (config.waterProbeEnabled) {
     appendWaterToJson(doc);
   }
+#endif
 
   if (config.sensorNetworkEnabled) {
     JsonArray sensors = doc.createNestedArray("sensors");
@@ -112,6 +116,7 @@ void publishPerSensorStatuses() {
 }
 
 void publishWaterStatus() {
+#ifdef SHARED_LIB_USE_WATER_PROBE
   if (!config.waterProbeEnabled) return;
   if (!mqtt.connected()) {
     consoleLog(CLOG_WARN, "[TX] publishWaterStatus: MQTT not connected.");
@@ -131,6 +136,7 @@ void publishWaterStatus() {
   if (!publishJsonDocToTopic(waterTopic, doc, false)) {
     Serial.println("[MQTT] water publish failed");
   }
+#endif
 }
 
 void publishCommandResult(const char* type, bool ok, const char* msg) {
@@ -153,9 +159,11 @@ void initialSampleAndPublish() {
     scanSensors(true);
     readTemperatures();
   }
+#ifdef SHARED_LIB_USE_WATER_PROBE
   if (config.waterProbeEnabled) {
     beginWaterSample();
   }
+#endif
   publishAggregateStatus();
   if (config.sensorNetworkEnabled) {
     publishPerSensorStatuses();

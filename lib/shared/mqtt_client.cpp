@@ -1,6 +1,6 @@
 // mqtt_client.cpp -- pure MQTT transport, fully non-blocking reconnect
 #include "mqtt_client.h"
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include <ArduinoJson.h>
 #include "app_state.h"
 #include "app_config.h"
@@ -128,7 +128,7 @@ static bool runMqttHandshake() {
   mqtt.setBufferSize(mqttbuffersize);
 
   String clientId = "temp-network-" + sanitizeTopicPart(safeDeviceId()) +
-                    "-" + String(ESP.getChipId(), HEX);
+                    "-" + getChipIdHex();
 
   StaticJsonDocument<160> willDoc;
   willDoc["type"]   = "status";

@@ -1,6 +1,6 @@
 # esp8266-common
 
-Shared PlatformIO library for NodeMCU / ESP8266 sketches in this monorepo.
+Shared PlatformIO library for NodeMCU (ESP8266) and ESP32-C3 sketches in this monorepo.
 
 ## Modules
 
@@ -20,7 +20,8 @@ Shared PlatformIO library for NodeMCU / ESP8266 sketches in this monorepo.
 
 ## Sketches that use this library
 
-- **sensors** (`sketches/sensors/`) — DS18B20 temperatures + water probe + Prometheus
+- **sensors** (`sketches/sensors/`) — DS18B20 temperatures + water probe + Prometheus (ESP8266)
+- **sensors_esp32c3** (`sketches/sensors_esp32c3/`) — DS18B20 temperatures + 72×40 `U8g2` OLED + Prometheus (ESP32-C3)
 - **water_heater** (`sketches/water_heater/`) — SSR power controller + optional DS18B20
 - **uhf_modulator** (`sketches/uhf_modulator/`) — 433 MHz OOK transmitter + optional DS18B20
 

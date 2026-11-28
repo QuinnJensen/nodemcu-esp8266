@@ -5,7 +5,11 @@
 #endif
 const char* buildVersion = BUILD_VERSION;
 
+#ifdef DISPLAY_72X40
+U8G2_SSD1306_72X40_ER_F_HW_I2C u8g2(U8G2_R0, U8X8_PIN_NONE, i2cscl, i2csda);
+#else
 Adafruit_SSD1306 display(128, 64, &Wire, -1);
+#endif
 WiFiClient wifiClient;
 PubSubClient mqtt(wifiClient);
 
@@ -29,8 +33,8 @@ uint8_t displayStartSensor = 0;
 volatile bool webRequestSensorScan   = false;
 #endif
 
-ESP8266WebServer webServer(80);
-ESP8266WebServer* metricsServer = nullptr;
+WebServerType webServer(80);
+WebServerType* metricsServer = nullptr;
 
 bool shouldSaveConfig = false;
 bool portalActive = false;

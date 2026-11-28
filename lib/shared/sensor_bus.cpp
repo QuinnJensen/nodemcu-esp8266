@@ -143,6 +143,7 @@ static void calibrateOneWireBus() {
 }
 
 static void runGpioStartupDiag() {
+#ifndef ESP32
   const uint8_t p = oneWirePin;
   const uint32_t mask = (1UL << p);
 
@@ -269,6 +270,7 @@ static void runGpioStartupDiag() {
   };
   testUnconnectedPin("D1", D1);
   testUnconnectedPin("D7", D7);
+#endif
 }
 
 void initSensorBus() {
@@ -373,9 +375,12 @@ void scanSensors(bool force) {
                     " valid=" + String(found) +
                     " crcFail=" + String(crcFailCount) +
                     " glitches=" + String(oneWire.getReadGlitchCount()) +
-                    " delay=" + String(oneWire.getReadSampleDelayUs()) + "us" +
-                    " GPF=0x" + String(GPF(oneWirePin), HEX) +
-                    " GPC=0x" + String(GPC(oneWirePin), HEX);
+                    " delay=" + String(oneWire.getReadSampleDelayUs()) + "us"
+#ifndef ESP32
+                    + " GPF=0x" + String(GPF(oneWirePin), HEX) +
+                    " GPC=0x" + String(GPC(oneWirePin), HEX)
+#endif
+                    ;
       if (failReason == 1) diag += " fail=RESET_NO_PRESENCE";
       else if (failReason == 2) diag += " fail=NO_DEV_11_AT_BIT_" + String(failBit);
       consoleLog(found > 0 ? CLOG_INFO : CLOG_WARN, diag);

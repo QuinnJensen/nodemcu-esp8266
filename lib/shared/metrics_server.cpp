@@ -1,7 +1,6 @@
 // metrics_server.cpp - shared Prometheus endpoint
 #include "metrics_server.h"
-#include <ESP8266WebServer.h>
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include "app_state.h"
 #include "app_config.h"
 #include "util.h"
@@ -74,7 +73,7 @@ void startMetricsServer() {
     delete metricsServer;
     metricsServer = nullptr;
   }
-  metricsServer = new ESP8266WebServer(config.prometheusPort);
+  metricsServer = new WebServerType(config.prometheusPort);
   metricsServer->on("/metrics", HTTP_GET, []() {
     metricsServer->send(200, "text/plain; charset=utf-8", buildPrometheusMetrics());
   });

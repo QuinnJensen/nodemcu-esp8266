@@ -1,8 +1,12 @@
 #include "display_ui.h"
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include <Wire.h>
-#include <Adafruit_GFX.h>
-#include <Adafruit_SSD1306.h>
+#ifdef DISPLAY_72X40
+  #include <U8g2lib.h>
+#else
+  #include <Adafruit_GFX.h>
+  #include <Adafruit_SSD1306.h>
+#endif
 #include "app_state.h"
 #include "app_config.h"
 #include "util.h"
@@ -24,6 +28,22 @@ void setDisplayBodyRenderer(DisplayBodyRenderer r) { sBody = r; }
 void setDisplayPortalAp(const char* ap) { if (ap && ap[0]) sPortalAp = ap; }
 
 void showOtaProgress(const char* label, unsigned int progress, unsigned int total) {
+#ifdef DISPLAY_72X40
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_5x8_tf);
+  u8g2.drawStr(0, 8, "OTA Update");
+  u8g2.drawStr(0, 18, label ? label : "Progress");
+  u8g2.drawFrame(0, 22, 72, 8);
+  if (total > 0) {
+    int barW = (int)((progress * 68UL) / total);
+    if (barW > 68) barW = 68;
+    u8g2.drawBox(2, 24, barW, 4);
+    char buf[16];
+    snprintf(buf, sizeof(buf), "%u%%", (unsigned)((progress * 100UL) / total));
+    u8g2.drawStr(0, 39, buf);
+  }
+  u8g2.sendBuffer();
+#else
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
@@ -46,6 +66,7 @@ void showOtaProgress(const char* label, unsigned int progress, unsigned int tota
     display.print("/"); display.print(total/1024); display.print(" KB)");
   }
   display.display();
+#endif
 }
 
 void setBlueLed(bool on) {
@@ -63,6 +84,7 @@ void pulseSpinnerDot(unsigned long durationMs) {
   centerDotUntilMs = millis() + durationMs;
 }
 
+#ifndef DISPLAY_72X40
 static void drawSpinner(int cx, int cy, uint8_t frame) {
   const int dx[8] = { 0,  4, 6,  4,  0, -4, -6, -4};
   const int dy[8] = {-6, -4, 0,  4,  6,  4,  0, -4};
@@ -77,9 +99,19 @@ static void drawSpinner(int cx, int cy, uint8_t frame) {
   if (millis() < centerDotUntilMs)
     display.fillCircle(cx, cy, 2, SSD1306_WHITE);
 }
+#endif
 
 void showPortalScreen(const char* ssid) {
   if (ssid && ssid[0]) sPortalAp = ssid;
+#ifdef DISPLAY_72X40
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_5x8_tf);
+  u8g2.drawStr(0, 8, "Setup Portal");
+  u8g2.drawStr(0, 18, sPortalAp);
+  u8g2.drawStr(0, 28, "192.168.4.1");
+  u8g2.drawStr(0, 38, "AP active");
+  u8g2.sendBuffer();
+#else
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
@@ -88,12 +120,40 @@ void showPortalScreen(const char* ssid) {
   display.setCursor(0, 28); display.print("Go to 192.168.4.1");
   display.setCursor(0, 50); display.print("portal active");
   display.display();
+#endif
 }
 
 void renderDisplay() {
   static uint32_t renderCount = 0;
   if (++renderCount % 10 == 0) Serial.println("[UI] renderDisplay");
-  
+
+#ifdef DISPLAY_72X40
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_5x8_tf);
+
+  // Line 1: device id + tiny activity dot
+  String hdr = safeDeviceId();
+  if (hdr.length() > 13) hdr = hdr.substring(0, 13);
+  u8g2.drawStr(0, 8, hdr.c_str());
+  if ((spinnerFrame & 1) || millis() < centerDotUntilMs) {
+    u8g2.drawDisc(69, 4, 2);
+  }
+
+  // Body hook (lines 2-3: y=18, y=28)
+  if (sBody) sBody();
+
+  // Bottom line (y=39): status message or IP
+  if (millis() < statusMsgUntilMs && lastStatusMsg.length()) {
+    String msg = lastStatusMsg;
+    if (msg.length() > 14) msg = msg.substring(0, 14);
+    u8g2.drawStr(0, 39, msg.c_str());
+  } else if (WiFi.isConnected()) {
+    u8g2.drawStr(0, 39, WiFi.localIP().toString().c_str());
+  } else {
+    u8g2.drawStr(0, 39, "no ip");
+  }
+  u8g2.sendBuffer();
+#else
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
@@ -125,6 +185,7 @@ void renderDisplay() {
   }
 
   display.display();
+#endif
 }
 
 void setStatusMessage(const String& msg, unsigned long holdMs) {
@@ -141,6 +202,17 @@ void kickActivitySpinner(unsigned long durationMs) {
 }
 
 void showStartupReconfigCountdown(uint8_t secondsLeft) {
+#ifdef DISPLAY_72X40
+  u8g2.clearBuffer();
+  u8g2.setFont(u8g2_font_5x8_tf);
+  u8g2.drawStr(0, 8, "Starting...");
+  u8g2.drawStr(0, 18, "Hold BOOT to");
+  u8g2.drawStr(0, 28, "reconfig");
+  char buf[16];
+  snprintf(buf, sizeof(buf), "portal %us", secondsLeft);
+  u8g2.drawStr(0, 38, buf);
+  u8g2.sendBuffer();
+#else
   display.clearDisplay();
   display.setTextColor(SSD1306_WHITE);
   display.setTextSize(1);
@@ -150,9 +222,15 @@ void showStartupReconfigCountdown(uint8_t secondsLeft) {
   display.setCursor(0, 46); display.print("portal in ");
   display.print(secondsLeft); display.print(" sec");
   display.display();
+#endif
 }
 
 void initDisplayUi() {
+#ifdef DISPLAY_72X40
+  u8g2.begin();
+  u8g2.clearBuffer();
+  u8g2.sendBuffer();
+#else
   Wire.begin(i2csda, i2cscl);
   Wire.setClock(100000); // 100kHz standard
   if (!display.begin(SSD1306_SWITCHCAPVCC, oledaddr)) {
@@ -161,6 +239,7 @@ void initDisplayUi() {
   }
   display.clearDisplay();
   display.display();
+#endif
   pinMode(blueLedPin, OUTPUT);
   setBlueLed(false);
 }

@@ -1,7 +1,7 @@
 // web_ui.cpp - shared web UI plumbing
 #include "web_ui.h"
 #include <LittleFS.h>
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include "app_state.h"
 #include "app_config.h"
 #include "mqtt_client.h"
@@ -75,7 +75,7 @@ static void handleApiStatus() {
   doc["last_status"]     = lastStatusMsg;
   doc["last_rx_type"]    = lastRxType;
   doc["build_version"]   = buildVersion;
-  doc["chipid"]          = String(ESP.getChipId(), HEX);
+  doc["chipid"]          = getChipIdHex();
   doc["timezone"]        = config.timezone;
   String ts = currentTimestampString();
   if (ts.length()) doc["timestamp"] = ts;
@@ -109,6 +109,23 @@ static void handleApiConfig() {
 static void handleApiFsList() {
   DynamicJsonDocument doc(2048);
   JsonArray files = doc.createNestedArray("files");
+#ifdef ESP32
+  doc["total_bytes"] = (uint32_t)LittleFS.totalBytes();
+  doc["used_bytes"]  = (uint32_t)LittleFS.usedBytes();
+  File root = LittleFS.open("/");
+  if (root && root.isDirectory()) {
+    File entry = root.openNextFile();
+    while (entry) {
+      if (!entry.isDirectory()) {
+        JsonObject f = files.createNestedObject();
+        f["name"] = String(entry.name());
+        f["size"] = (uint32_t)entry.size();
+      }
+      entry.close();
+      entry = root.openNextFile();
+    }
+  }
+#else
   FSInfo info;
   LittleFS.info(info);
   doc["total_bytes"] = info.totalBytes;
@@ -119,6 +136,7 @@ static void handleApiFsList() {
     f["name"] = dir.fileName();
     f["size"] = dir.fileSize();
   }
+#endif
   webSendJsonDoc(doc);
 }
 

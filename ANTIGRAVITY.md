@@ -10,15 +10,18 @@
 * **Toolchain Specs:** Standard GCC for Xtensa, managed via PlatformIO Core 6.2+.
 * **CLI & Environment:** PlatformIO Core is installed in `~/.platformio/penv` and symlinked to `~/.local/bin/pio` (included in `$PATH`), allowing direct `pio` invocations.
 * **Build Commands:**
-  * Build sensors: `pio run -e sensors`
+  * Build sensors (ESP8266): `pio run -e sensors`
+  * Build sensors (ESP32-C3 0.42" OLED): `pio run -e sensors_esp32c3`
   * Build water heater: `pio run -e water_heater`
   * Build UHF modulator: `pio run -e uhf_modulator`
+  * Upload ESP32-C3 LittleFS: `pio run -d sketches/sensors_esp32c3 -t uploadfs` (uses `data_dir = ../sensors/data` because `espressif32` ignores `board_build.data_dir`)
 * **Build Stamping:** Automatically includes `BUILD_VERSION` (date/time + git hash) injected via `scripts/set_build_version.py`.
 
 ## 2. Library Dependencies
 * **OneWire/DallasTemperature:** DS18B20 handling (often used via shared `sensor_bus`).
 * **WiFiManager:** Captive portal for credential and MQTT config.
-* **Adafruit SSD1306:** For 128x64 OLED display.
+* **Adafruit SSD1306:** For 128x64 OLED display (ESP8266 targets).
+* **U8g2:** For 72x40 built-in 0.42" OLED display (`U8G2_SSD1306_72X40_ER_F_HW_I2C`) on ESP32-C3 when `-DDISPLAY_72X40` is defined.
 * **ArduinoJson:** Serialization for state reporting and commands.
 
 ## 3. Architecture & Design Patterns
@@ -85,6 +88,7 @@
 * **LittleFS Build Directory:** Run `pio run -t buildfs` from the individual sketch directory (e.g., `cd sketches/sensors && pio run -t buildfs`) so PlatformIO picks up that sketch's `data/` folder.
 
 ## 4. Hardware Pin Assignments
+### ESP8266 (NodeMCU v2/v3)
 * **A0:** Water Probe (Analog input).
 * **D0:** Unused (previously Probe ON - excitation removed).
 * **D1:** SSR Relay Control (Safe I/O pin, no SPI conflict).
@@ -92,6 +96,13 @@
 * **D3:** Force-Portal/Reconfig Button (GPIO0).
 * **D4:** Onboard Status LED (Blue).
 * **D5/D6:** I2C Bus (SSD1306 OLED).
+
+### ESP32-C3 SuperMini (0.42" OLED)
+* **GPIO 4:** OneWire Bus (DS18B20).
+* **GPIO 5 / GPIO 6:** Built-in I2C OLED (`SDA=5`, `SCL=6`, `0x3C`, `72x40` visible area).
+* **GPIO 8:** Onboard Status LED (Blue, active LOW).
+* **GPIO 9:** Force-Portal/Reconfig Button (`BOOT`).
+* **Partition Table:** `min_spiffs.csv` (1.9 MB OTA app slots + LittleFS); USB CDC enabled (`-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`).
 
 ## 5. Safety & Integrity
 * **Reconfig Gateway:** Hold the FLASH button (GPIO0) during boot to force the WiFi/MQTT config portal.

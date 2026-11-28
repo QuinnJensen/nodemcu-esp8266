@@ -1,7 +1,6 @@
 #include "wifi_portal.h"
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include <DNSServer.h>
-#include <ESP8266WebServer.h>
 #include <WiFiManager.h>
 #include "app_state.h"
 #include "app_config.h"
@@ -102,7 +101,7 @@ bool startupReconfigRequested() {
     // Feed both SW and HW watchdogs — I2C OLED writes can take
     // long enough to trip the ESP8266 HW watchdog (~3.2s) otherwise
     yield();
-    ESP.wdtFeed();
+    feedWatchdog();
     unsigned long elapsed = millis() - start;
     uint8_t secondsLeft = (uint8_t)((startupreconfigcountdownms - elapsed + 999UL) / 1000UL);
     if (secondsLeft != lastShown) {

@@ -1,9 +1,12 @@
 #pragma once
 #include <Arduino.h>
-#include <ESP8266WebServer.h>
-#include <ESP8266WiFi.h>
+#include "platform_compat.h"
 #include <PubSubClient.h>
-#include <Adafruit_SSD1306.h>
+#ifdef DISPLAY_72X40
+  #include <U8g2lib.h>
+#else
+  #include <Adafruit_SSD1306.h>
+#endif
 #include "pins_and_constants.h"
 
 #ifdef SHARED_LIB_USE_ONEWIRE
@@ -31,12 +34,16 @@ extern unsigned long lastSensorRescanMs;
 extern uint8_t displayStartSensor;
 #endif
 
+#ifdef DISPLAY_72X40
+extern U8G2_SSD1306_72X40_ER_F_HW_I2C u8g2;
+#else
 extern Adafruit_SSD1306 display;
+#endif
 extern WiFiClient wifiClient;
 extern PubSubClient mqtt;
 
-extern ESP8266WebServer webServer;
-extern ESP8266WebServer* metricsServer;
+extern WebServerType webServer;
+extern WebServerType* metricsServer;
 
 extern bool shouldSaveConfig;
 extern bool portalActive;

@@ -3,7 +3,9 @@
 #include "app_state.h"
 #include "app_config.h"
 #include "sensor_bus.h"
+#ifdef SHARED_LIB_USE_WATER_PROBE
 #include "water_probe.h"
+#endif
 #include "mqtt_publish.h"
 #include "pins_and_constants.h"
 
@@ -13,10 +15,15 @@ static bool waitingToCollect = false;
 void runScheduledTasks() {
   unsigned long now = millis();
 
+#ifdef SHARED_LIB_USE_WATER_PROBE
   // Drive the non-blocking water probe state machine every tick
   if (config.waterProbeEnabled) {
     updateWaterSample();
   }
+  const bool probing = waterProbing;
+#else
+  const bool probing = false;
+#endif
 
   // Phase 2: collect temperature results 800ms after conversion was requested
   if (config.sensorNetworkEnabled) {
@@ -29,7 +36,7 @@ void runScheduledTasks() {
 
     // Sensor heartbeat: scan + fire async conversion
     // Delay if water probe is currently active to prevent LED/timing conflicts
-    if (now - lastSensorHeartbeatMs >= sensorheartbeatintervalms && !waterProbing) {
+    if (now - lastSensorHeartbeatMs >= sensorheartbeatintervalms && !probing) {
       Serial.println("sample sensors");
       scanSensors();
       requestTemperatureConversion();

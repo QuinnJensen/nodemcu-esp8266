@@ -1,7 +1,7 @@
 # nodemcu-esp8266
 
-PlatformIO monorepo for a set of NodeMCU v2 (ESP8266) home-automation sketches.
-All three sketches share a common `lib/shared/` library and are built from a
+PlatformIO monorepo for NodeMCU v2 (ESP8266) and ESP32-C3 home-automation sketches.
+All sketches share a common `lib/shared/` library and are built from a
 single root `platformio.ini`.
 
 ---
@@ -10,7 +10,8 @@ single root `platformio.ini`.
 
 | Sketch | PlatformIO env | Description |
 |---|---|---|
-| [`sketches/sensors`](sketches/sensors) | `sensors` | Multi-sensor node: DS18B20 temperature bus, capacitive water-level probe, OLED display, MQTT telemetry, Prometheus metrics endpoint, web UI, and console. |
+| [`sketches/sensors`](sketches/sensors) | `sensors` | Multi-sensor node (ESP8266): DS18B20 temperature bus, capacitive water-level probe, 128×64 OLED display, MQTT telemetry, Prometheus metrics endpoint, web UI, and console. |
+| [`sketches/sensors_esp32c3`](sketches/sensors_esp32c3) | `sensors_esp32c3` | Temperature sensor node for ESP32-C3 SuperMini with built-in 0.42" (72×40) OLED: DS18B20 1-Wire bus, MQTT telemetry, Prometheus metrics, web UI, OTA, and console. |
 | [`sketches/water_heater`](sketches/water_heater) | `water_heater` | Hot-water-heater SSR power controller with jitter-free 120 Hz Bresenham modulator, calibration table, thermal fail-safe, web UI and console. |
 | [`sketches/uhf_modulator`](sketches/uhf_modulator) | `uhf_modulator` | 433 MHz OOK transmitter with stored timing-profile and code tables, optional DS18B20 temperature monitoring, web UI and console. |
 
@@ -28,7 +29,8 @@ nodemcu-esp8266/
 ├── platformio.ini           # Monorepo root — defines all three envs
 ├── lib/shared/              # Shared library (linked by every sketch)
 └── sketches/
-    ├── sensors/src          # Temperature + water-level node
+    ├── sensors/src          # Temperature + water-level node (ESP8266)
+    ├── sensors_esp32c3/src  # Temperature node (ESP32-C3 + 0.42" OLED)
     ├── water_heater/src/    # Water-heater controller
     └── uhf_modulator/src/   # UHF modulator controller
 ```
@@ -63,6 +65,7 @@ Sketches enable optional shared-lib features via build flags:
 |---|---|
 | `SHARED_LIB_USE_ONEWIRE` | Compile in DS18B20 1-Wire driver |
 | `SHARED_LIB_USE_WATER_PROBE` | Compile in capacitive water-probe state machine support (sensors only) |
+| `DISPLAY_72X40` | Use `U8g2` 72×40 SSD1306 driver instead of `Adafruit_SSD1306` 128×64 |
 | `SHARED_LIB_DEFAULT_DEVICE_ID` | Default device ID string baked in |
 | `SHARED_LIB_DEFAULT_BASE_TOPIC` | Default MQTT base topic baked in |
 
@@ -75,6 +78,7 @@ Requires [PlatformIO Core](https://docs.platformio.org/en/latest/core/installati
 ```bash
 # Build firmware
 pio run -e sensors
+pio run -e sensors_esp32c3
 pio run -e water_heater
 pio run -e uhf_modulator
 
@@ -83,7 +87,7 @@ pio run -e <env> -t buildfs
 
 # Flash via USB / local subnet ArduinoOTA
 pio run -e <env> -t upload
-pio run -e <env> -t uploadfs   # uploads data/ to LittleFS
+pio run -e <env> -t uploadfs   # uploads data/ to LittleFS (for sensors_esp32c3, run with -d sketches/sensors_esp32c3)
 
 # Flash via HTTP Update Server (recommended across routed subnets/firewalls)
 curl -F "firmware=@.pio/build/<env>/firmware.bin" http://<device-ip>/update
