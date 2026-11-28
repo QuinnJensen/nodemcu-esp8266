@@ -76,6 +76,11 @@ static void handleApiStatus() {
   doc["last_rx_type"]    = lastRxType;
   doc["build_version"]   = buildVersion;
   doc["chipid"]          = getChipIdHex();
+#ifdef ESP32
+  doc["platform"]        = "esp32c3";
+#else
+  doc["platform"]        = "esp8266";
+#endif
   doc["timezone"]        = config.timezone;
   String ts = currentTimestampString();
   if (ts.length()) doc["timestamp"] = ts;
@@ -325,12 +330,16 @@ void startMainWebUi() {
       else if (path.endsWith(".js"))   type = "application/javascript; charset=utf-8";
       else if (path.endsWith(".html")) type = "text/html; charset=utf-8";
       else if (path.endsWith(".svg"))  type = "image/svg+xml";
+      else if (path.endsWith(".png"))  type = "image/png";
       else if (path.endsWith(".json")) type = "application/json";
       File f = LittleFS.open(path, "r");
       if (f) { webServer.streamFile(f, type); f.close(); return; }
     }
     handleHomePage();
   });
+#ifdef ESP32
+  webServer.enableDelay(false);
+#endif
   webServer.begin();
 }
 
