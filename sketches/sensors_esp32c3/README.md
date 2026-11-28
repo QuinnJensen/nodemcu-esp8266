@@ -25,7 +25,7 @@ curl -F "filesystem=@.pio/build/sensors_esp32c3/littlefs.bin" http://<ip>/update
 
 | GPIO | Function |
 |------|----------|
-| `GPIO 4` | 1-Wire bus (DS18B20, requires 4.7 kΩ pull-up to `3V`) |
+| `GPIO 2` | 1-Wire bus (DS18B20, requires 4.7 kΩ pull-up to `3V`) |
 | `GPIO 5` | I2C SDA (built-in 0.42" SSD1306 OLED, `0x3C`) |
 | `GPIO 6` | I2C SCL (built-in 0.42" SSD1306 OLED, `0x3C`) |
 | `GPIO 8` | Onboard blue LED (active LOW) |

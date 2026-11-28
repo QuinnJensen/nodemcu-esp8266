@@ -98,7 +98,7 @@
 * **D5/D6:** I2C Bus (SSD1306 OLED).
 
 ### ESP32-C3 SuperMini (0.42" OLED)
-* **GPIO 4:** OneWire Bus (DS18B20).
+* **GPIO 2:** OneWire Bus (DS18B20).
 * **GPIO 5 / GPIO 6:** Built-in I2C OLED (`SDA=5`, `SCL=6`, `0x3C`, `72x40` visible area).
 * **GPIO 8:** Onboard Status LED (Blue, active LOW).
 * **GPIO 9:** Force-Portal/Reconfig Button (`BOOT`).
