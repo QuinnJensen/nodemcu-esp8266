@@ -508,9 +508,40 @@ function renderWater(){
   }
 }
 
+async function scanWifiAps(){
+  const btn=document.getElementById('wifi-scan-btn');
+  if(btn){btn.disabled=true;btn.textContent='Scanning...';}
+  try{
+    for(let attempt=0;attempt<15;attempt++){
+      const r=await fetch('/api/wifi/scan');
+      if(!r.ok) break;
+      const d=await r.json();
+      if(!d.scanning){state.wifiScan=d;break;}
+      await new Promise(res=>setTimeout(res,500));
+    }
+  }catch(e){}
+  renderWifi();
+}
+
 function renderWifi(){
   const s=state.status||{};
-  document.getElementById('page-wifi').innerHTML=`<div class='grid two'><div class='card'><h3>WiFi Status</h3><p><b>Connected:</b> ${fmtBool(!!s.wifi_connected)}</p><p><b>SSID:</b> ${esc(s.ssid||'-')}</p><p><b>IP:</b> <span class='mono'>${esc(s.ip||'-')}</span></p><p><b>RSSI:</b> ${s.rssidbm??'-'} dBm</p></div><div class='card'><h3>WiFi Setup</h3><div class='note'>WiFi credentials are still handled by the startup portal in the current firmware layout. This page is reserved for the future always-on WiFi credential editor.</div><p class='footer-note'>That keeps this web UI expansion aligned with your current modules, since WiFi credentials are not yet stored in app_config.</p></div></div>`;
+  const ws=state.wifiScan;
+  const aps=(ws&&Array.isArray(ws.aps))?ws.aps.slice().sort((a,b)=>(b.rssi||-999)-(a.rssi||-999)):[];
+  const rows=aps.length
+    ? aps.map(ap=>{
+        const cur=ws&&ws.current_bssid&&ap.bssid===ws.current_bssid;
+        return `<tr><td>${esc(ap.ssid||'<hidden>')}${cur?" <span class='pill good'>connected</span>":''}</td><td class='mono'>${esc(ap.bssid||'-')}</td><td>${ap.channel??'-'}</td><td class='mono'>${ap.rssi??'-'} dBm</td></tr>`;
+      }).join('')
+    : `<tr><td colspan='4' class='muted'>${ws?'No APs found.':'Click "Scan APs" to scan nearby 2.4 GHz networks (~1-2s off-channel).'}</td></tr>`;
+  document.getElementById('page-wifi').innerHTML=
+    `<div class='grid two'>`+
+      `<div class='card'><h3>WiFi Status</h3><p><b>Connected:</b> ${fmtBool(!!s.wifi_connected)}</p><p><b>SSID:</b> ${esc(s.ssid||'-')}</p><p><b>IP:</b> <span class='mono'>${esc(s.ip||'-')}</span></p><p><b>RSSI:</b> ${s.rssidbm??'-'} dBm</p></div>`+
+      `<div class='card'><h3>WiFi Setup</h3><div class='note'>WiFi credentials are still handled by the startup portal in the current firmware layout. This page is reserved for the future always-on WiFi credential editor.</div><p class='footer-note'>That keeps this web UI expansion aligned with your current modules, since WiFi credentials are not yet stored in app_config.</p></div>`+
+      `<div class='card' style='grid-column:1/-1'><h3>Nearby Access Points</h3>`+
+        `<div class='actions' style='margin-bottom:10px'><button id='wifi-scan-btn' class='btn btn-action' onclick='scanWifiAps()'>Scan APs</button></div>`+
+        `<table class='table small'><thead><tr><th>SSID</th><th>BSSID</th><th>Ch</th><th>RSSI</th></tr></thead><tbody>${rows}</tbody></table>`+
+      `</div>`+
+    `</div>`;
 }
 
 function renderSensorNamesTable(rebuild=true){

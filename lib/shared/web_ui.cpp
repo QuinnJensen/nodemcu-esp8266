@@ -313,6 +313,36 @@ static void handlePostSystemReboot() {
   webSendOk("rebooting");
 }
 
+static void handleApiWifiScan() {
+  DynamicJsonDocument doc(2048);
+  doc["current_ssid"]  = WiFi.SSID();
+  doc["current_bssid"] = WiFi.BSSIDstr();
+  doc["current_rssi"]  = WiFi.RSSI();
+  int n = WiFi.scanComplete();
+  if (n == WIFI_SCAN_FAILED) {
+    WiFi.scanNetworks(true);
+    doc["scanning"] = true;
+    webSendJsonDoc(doc);
+    return;
+  }
+  if (n == WIFI_SCAN_RUNNING) {
+    doc["scanning"] = true;
+    webSendJsonDoc(doc);
+    return;
+  }
+  doc["scanning"] = false;
+  JsonArray aps = doc.createNestedArray("aps");
+  for (int i = 0; i < n; i++) {
+    JsonObject ap = aps.createNestedObject();
+    ap["ssid"]    = WiFi.SSID(i);
+    ap["bssid"]   = WiFi.BSSIDstr(i);
+    ap["rssi"]    = WiFi.RSSI(i);
+    ap["channel"] = WiFi.channel(i);
+  }
+  WiFi.scanDelete();
+  webSendJsonDoc(doc);
+}
+
 void startMainWebUi() {
   webServer.on("/",           HTTP_GET, handleHomePage);
   webServer.on("/index.html", HTTP_GET, handleHomePage);
@@ -327,6 +357,7 @@ void startMainWebUi() {
   webServer.on("/api/config/features", HTTP_POST, handlePostFeaturesConfig);
   webServer.on("/api/config/time",     HTTP_POST, handlePostTimeConfig);
   webServer.on("/api/system/reboot",   HTTP_POST, handlePostSystemReboot);
+  webServer.on("/api/wifi/scan",       HTTP_GET,  handleApiWifiScan);
   if (sRoutesFn) sRoutesFn();
   webServer.onNotFound([]() {
     if (webServer.uri().startsWith("/api/")) { webSendError("not found", 404); return; }
