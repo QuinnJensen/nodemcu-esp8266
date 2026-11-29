@@ -25,11 +25,18 @@ void setWebExtraRoutesFn(WebExtraRoutesFn fn) { sRoutesFn = fn; }
 void setWebDeferredFn(WebDeferredFn fn)       { sDeferFn  = fn; }
 
 void webSendJsonDoc(JsonDocument& doc, int code) {
+#ifdef ESP32
+  String out;
+  out.reserve(measureJson(doc) + 1);
+  serializeJson(doc, out);
+  webServer.send(code, "application/json", out);
+#else
   size_t len = measureJson(doc);
   webServer.setContentLength(len);
   webServer.send(code, "application/json", "");
   serializeJson(doc, webServer.client());
   yield();
+#endif
 }
 
 void webSendOk(const char* msg) {

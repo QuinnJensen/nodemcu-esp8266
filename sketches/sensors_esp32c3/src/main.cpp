@@ -56,6 +56,9 @@ void setup() {
   bootMillis = millis();
 
   wifiDisableSleep();
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
 
   initDisplayUi();
   registerSensorsUiHooks();
@@ -91,6 +94,11 @@ void setup() {
   initOtaUpdate();
 
   runStartupPortalIfNeeded("c3");
+
+  wifiDisableSleep();
+  WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
+  WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
+  WiFi.setTxPower(WIFI_POWER_8_5dBm);
 
   startMainWebUi();
   startMetricsServer();

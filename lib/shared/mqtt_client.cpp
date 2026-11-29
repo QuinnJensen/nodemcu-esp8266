@@ -210,6 +210,22 @@ void serviceMqttClient() {
         Serial.print("[MQTT] resolved "); Serial.print(config.mqttHost);
         Serial.print(" -> "); Serial.println(ip);
         
+#ifdef ESP32
+        // On ESP32, WiFiClient::connect() closes the socket if it times out,
+        // so give it enough time (1500ms) for a Wi-Fi SYN-ACK and branch on result.
+        wifiClient.setTimeout(1500);
+        if (wifiClient.connect(sResolvedIp, config.mqttPort)) {
+          wifiClient.setTimeout(1500);
+          sState = MqttReconnectState::HANDSHAKING;
+          sStateEnteredMs = now;
+          Serial.println("[MQTT] TCP connected -> HANDSHAKING");
+        } else {
+          Serial.println("[MQTT] TCP connect failed/timeout");
+          _setStatus("broker timeout", 2000);
+          wifiClient.stop();
+          enterIdle();
+        }
+#else
         // Initiate TCP connect with short timeout (100ms).
         // This is long enough to let the stack start the handshake,
         // but short enough to keep the UI spinner fluid.
@@ -220,6 +236,7 @@ void serviceMqttClient() {
         sState = MqttReconnectState::CONNECTING;
         sStateEnteredMs = now;
         Serial.println("[MQTT] TCP SYN initiated -> CONNECTING (background)");
+#endif
       } else {
         Serial.print("[MQTT] DNS failed for "); Serial.println(config.mqttHost);
         _setStatus("DNS fail", 2000);
