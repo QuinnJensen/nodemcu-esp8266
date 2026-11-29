@@ -131,12 +131,24 @@ void renderDisplay() {
   u8g2.clearBuffer();
   u8g2.setFont(u8g2_font_5x8_tf);
 
-  // Line 1: device id + tiny activity dot
+  // Line 1: device id + 9x9 pixel mini-ring spinner with independent center dot
   String hdr = safeDeviceId();
-  if (hdr.length() > 13) hdr = hdr.substring(0, 13);
+  if (hdr.length() > 12) hdr = hdr.substring(0, 12);
   u8g2.drawStr(0, 8, hdr.c_str());
-  if ((spinnerFrame & 1) || millis() < centerDotUntilMs) {
-    u8g2.drawDisc(69, 4, 2);
+  {
+    const int cx = 67, cy = 4;
+    const int dx[8] = { 0,  3, 4,  3,  0, -3, -4, -3};
+    const int dy[8] = {-4, -3, 0,  3,  4,  3,  0, -3};
+    for (int i = 0; i < 8; i++) {
+      int idx = (i + spinnerFrame) & 0x07;
+      int px = cx + dx[idx];
+      int py = cy + dy[idx];
+      if (i >= 6)      u8g2.drawDisc(px, py, 1);
+      else if (i >= 4) u8g2.drawPixel(px, py);
+    }
+    if (millis() < centerDotUntilMs) {
+      u8g2.drawDisc(cx, cy, 1);
+    }
   }
 
   // Body hook (lines 2-3: y=18, y=28)
@@ -227,6 +239,7 @@ void showStartupReconfigCountdown(uint8_t secondsLeft) {
 
 void initDisplayUi() {
 #ifdef DISPLAY_72X40
+  u8g2.setBusClock(400000);
   u8g2.begin();
   u8g2.clearBuffer();
   u8g2.sendBuffer();

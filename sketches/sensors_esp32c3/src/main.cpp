@@ -22,6 +22,23 @@
 
 void registerSensorsUiHooks();
 
+static TaskHandle_t sDisplayTaskHandle = nullptr;
+static volatile bool sOtaUpdating = false;
+
+static void onOtaStartStopDisplay() {
+  sOtaUpdating = true;
+}
+
+static void displayTask(void* param) {
+  (void)param;
+  for (;;) {
+    if (!sOtaUpdating) {
+      updateDisplayUi();
+    }
+    vTaskDelay(pdMS_TO_TICKS(50));
+  }
+}
+
 static void onMqttConnected() {
   if (config.sensorNetworkEnabled) {
     scanSensors(true);
@@ -91,6 +108,7 @@ void setup() {
   initSensorBus();
   loadSensorNames();
   initMqttClient();
+  setOtaStartCallback(onOtaStartStopDisplay);
   initOtaUpdate();
 
   runStartupPortalIfNeeded("c3");
@@ -103,6 +121,8 @@ void setup() {
   startMainWebUi();
   startMetricsServer();
   startMqttIfWifiReady();
+
+  xTaskCreate(displayTask, "display_ui", 4096, nullptr, 1, &sDisplayTaskHandle);
 }
 
 void loop() {
@@ -113,5 +133,5 @@ void loop() {
   serviceMqttClient();
   serviceDeferredWebActions();
   runScheduledTasks();
-  updateDisplayUi();
+  vTaskDelay(pdMS_TO_TICKS(5));
 }
