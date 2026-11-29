@@ -36,6 +36,7 @@ void publishAggregateStatus() {
 
   doc["freeheap"]         = ESP.getFreeHeap();
   doc["uptime_s"]         = millis() / 1000UL;
+  doc["wdt_resets"]       = wdtResetCount;
   doc["mqttpublishcount"] = mqttPublishCount;
   doc["prometheusport"]   = config.prometheusPort;
 

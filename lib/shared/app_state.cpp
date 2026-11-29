@@ -49,6 +49,7 @@ unsigned long statusMsgUntilMs         = 0;
 unsigned long bootMillis               = 0;
 unsigned long mqttPublishCount         = 0;
 unsigned long metricsScrapeCount       = 0;
+uint32_t wdtResetCount                 = 0;
 
 int lastRssi = 0;
 bool mqttTrafficActive = false;

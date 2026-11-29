@@ -79,6 +79,7 @@ static void handleApiStatus() {
   doc["freeheap"]        = ESP.getFreeHeap();
   doc["prometheusport"]  = config.prometheusPort;
   doc["uptime_ms"]       = millis() - bootMillis;
+  doc["wdt_resets"]      = wdtResetCount;
   doc["last_status"]     = lastStatusMsg;
   doc["last_rx_type"]    = lastRxType;
   doc["build_version"]   = buildVersion;

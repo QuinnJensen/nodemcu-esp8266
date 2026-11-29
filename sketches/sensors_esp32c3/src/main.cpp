@@ -1,6 +1,8 @@
 #include <Arduino.h>
 #include <LittleFS.h>
 #include <Wire.h>
+#include <esp_task_wdt.h>
+#include <esp_system.h>
 
 #include "platform_compat.h"
 #include "pins_and_constants.h"
@@ -27,6 +29,28 @@ static volatile bool sOtaUpdating = false;
 
 static void onOtaStartStopDisplay() {
   sOtaUpdating = true;
+  esp_task_wdt_delete(NULL);
+}
+
+static void loadAndUpdateWdtResetCount() {
+  const char* path = "/wdt_resets.txt";
+  if (LittleFS.exists(path)) {
+    File f = LittleFS.open(path, "r");
+    if (f) {
+      wdtResetCount = (uint32_t)f.readStringUntil('\n').toInt();
+      f.close();
+    }
+  }
+  esp_reset_reason_t reason = esp_reset_reason();
+  if (reason == ESP_RST_TASK_WDT || reason == ESP_RST_WDT) {
+    wdtResetCount++;
+    File f = LittleFS.open(path, "w");
+    if (f) {
+      f.println(wdtResetCount);
+      f.close();
+    }
+    Serial.printf("[WDT] Watchdog reset detected! Total=%lu\n", (unsigned long)wdtResetCount);
+  }
 }
 
 static void displayTask(void* param) {
@@ -100,6 +124,7 @@ void setup() {
   setMqttPublishLogger(onMqttPublish);
 
   if (!LittleFS.begin(true)) setStatusMessage("LittleFS fail", 3000);
+  loadAndUpdateWdtResetCount();
 
   loadConfig();
   config.waterProbeEnabled = false;
@@ -123,9 +148,20 @@ void setup() {
   startMqttIfWifiReady();
 
   xTaskCreate(displayTask, "display_ui", 4096, nullptr, 1, &sDisplayTaskHandle);
+
+  esp_task_wdt_config_t twdtCfg = {
+    .timeout_ms = 15000,
+    .idle_core_mask = 0,
+    .trigger_panic = true
+  };
+  if (esp_task_wdt_reconfigure(&twdtCfg) == ESP_ERR_INVALID_STATE) {
+    esp_task_wdt_init(&twdtCfg);
+  }
+  esp_task_wdt_add(NULL);
 }
 
 void loop() {
+  esp_task_wdt_reset();
   serviceOtaUpdate();
   serviceWifiPortal();
   serviceMainWebUi();

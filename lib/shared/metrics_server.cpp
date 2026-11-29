@@ -62,6 +62,9 @@ String buildPrometheusMetrics() {
   m += "# HELP " + pfx + "_prometheus_scrape_total Total Prometheus scrapes served.\n";
   m += "# TYPE " + pfx + "_prometheus_scrape_total counter\n";
   m += pfx + "_prometheus_scrape_total{id=\"" + idLabel + "\"} " + String(metricsScrapeCount) + "\n";
+  m += "# HELP " + pfx + "_wdt_resets_total Total hardware watchdog resets.\n";
+  m += "# TYPE " + pfx + "_wdt_resets_total counter\n";
+  m += pfx + "_wdt_resets_total{id=\"" + idLabel + "\"} " + String(wdtResetCount) + "\n";
 
   if (sExtra) sExtra(m);
 

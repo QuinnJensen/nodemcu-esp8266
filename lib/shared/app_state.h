@@ -58,6 +58,7 @@ extern unsigned long statusMsgUntilMs;
 extern unsigned long bootMillis;
 extern unsigned long mqttPublishCount;
 extern unsigned long metricsScrapeCount;
+extern uint32_t wdtResetCount;
 
 extern int lastRssi;
 extern bool mqttTrafficActive;
