@@ -15,6 +15,14 @@
 static unsigned long centerDotUntilMs = 0;
 static DisplayBodyRenderer sBody = nullptr;
 static const char* sPortalAp = "Setup";
+#ifdef ESP32
+static SemaphoreHandle_t sStatusMux = nullptr;
+static void lockStatus()   { if (sStatusMux) xSemaphoreTake(sStatusMux, portMAX_DELAY); }
+static void unlockStatus() { if (sStatusMux) xSemaphoreGive(sStatusMux); }
+#else
+static void lockStatus()   {}
+static void unlockStatus() {}
+#endif
 
 static String formatHeaderLine(const String& deviceId, const String& ssid) {
   String header = deviceId;
@@ -155,10 +163,17 @@ void renderDisplay() {
   if (sBody) sBody();
 
   // Bottom line (y=39): status message or IP
+  String statusCopy;
+  bool showStatus = false;
+  lockStatus();
   if (millis() < statusMsgUntilMs && lastStatusMsg.length()) {
-    String msg = lastStatusMsg;
-    if (msg.length() > 14) msg = msg.substring(0, 14);
-    u8g2.drawStr(0, 39, msg.c_str());
+    statusCopy = lastStatusMsg;
+    showStatus = true;
+  }
+  unlockStatus();
+  if (showStatus) {
+    if (statusCopy.length() > 14) statusCopy = statusCopy.substring(0, 14);
+    u8g2.drawStr(0, 39, statusCopy.c_str());
   } else if (WiFi.isConnected()) {
     u8g2.drawStr(0, 39, WiFi.localIP().toString().c_str());
   } else {
@@ -201,8 +216,10 @@ void renderDisplay() {
 }
 
 void setStatusMessage(const String& msg, unsigned long holdMs) {
+  lockStatus();
   lastStatusMsg = msg;
   statusMsgUntilMs = millis() + holdMs;
+  unlockStatus();
   Serial.println(msg);
 }
 
@@ -238,6 +255,9 @@ void showStartupReconfigCountdown(uint8_t secondsLeft) {
 }
 
 void initDisplayUi() {
+#ifdef ESP32
+  if (!sStatusMux) sStatusMux = xSemaphoreCreateMutex();
+#endif
 #ifdef DISPLAY_72X40
   u8g2.setBusClock(400000);
   u8g2.begin();
