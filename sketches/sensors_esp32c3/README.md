@@ -16,10 +16,12 @@ pio run -e sensors_esp32c3 -t upload
 # Flash LittleFS web UI (run with -d so PlatformIO uses data_dir = ../sensors/data)
 pio run -d sketches/sensors_esp32c3 -t uploadfs
 
-# Routed subnet HTTP OTA
+# Routed subnet HTTP OTA (requires min_spiffs.csv on flash; flash once via USB if upgrading from default.csv)
 curl -F "firmware=@.pio/build/sensors_esp32c3/firmware.bin" http://<ip>/update
 curl -F "filesystem=@.pio/build/sensors_esp32c3/littlefs.bin" http://<ip>/update
 ```
+
+> **Note:** Uses `ESPAsyncWebServer` + `AsyncTCP` on `ESP32-C3` (`min_spiffs.csv`, 128 KB LittleFS); serving `index.html.gz` (~15.5 KB) keeps LittleFS well within 128 KB and speeds up web UI loads on weak Wi-Fi.
 
 ## Pin Assignments
 

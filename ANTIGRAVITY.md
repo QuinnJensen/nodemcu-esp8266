@@ -22,6 +22,7 @@
 * **WiFiManager:** Captive portal for credential and MQTT config.
 * **Adafruit SSD1306:** For 128x64 OLED display (ESP8266 targets).
 * **U8g2:** For 72x40 built-in 0.42" OLED display (`U8G2_SSD1306_72X40_ER_F_HW_I2C`) on ESP32-C3 when `-DDISPLAY_72X40` is defined.
+* **ESPAsyncWebServer / AsyncTCP:** Used on ESP32-C3 (`sensors_esp32c3`) only; ESP8266 targets stay on `ESP8266WebServer` to preserve RAM.
 * **ArduinoJson:** Serialization for state reporting and commands.
 
 ## 3. Architecture & Design Patterns
@@ -33,8 +34,11 @@
 
 ### 3.2. Runtime Architecture & Stability
 * **Strict Non-Blocking:** All network (MQTT, WiFi) and hardware (Water Probe, SSR Modulator) logic must be asynchronous state machines. Never use `delay()` in the `loop()`.
-* **Resource Serialization:** ESP8266 web fetches must be serialized (single-flight). JSON responses MUST use direct streaming (`serializeJson(doc, client)`) to prevent heap exhaustion.
-* **Async MQTT Handshake:** MQTT connections MUST use a non-blocking TCP handshake (short initial timeout + background polling) to prevent loop freezes during network outages.
+* **Hybrid Web Server (`WebReq` / `webOn()`):** `lib/shared` abstracts the web transport via `WebReq`, `WebMethod`, `webOn()`, `webHasArg()`, `webArg()`, and `webSend*()` (`lib/shared/web_ui.h`) so all sketch UI files remain 100% single-sourced with zero `#ifdef`s.
+  * **ESP32 (`#ifdef ESP32`):** Uses `ESPAsyncWebServer` + `AsyncTCP` with stream/heap throttling (`kMaxStreams = 2`, `kMinStreamHeap = 32768`, returning `503` + `Retry-After: 2`) so slow Wi-Fi transfers never starve `loop()` or trip the 15 s `esp_task_wdt`. `platform_compat.h` forward-declares `class AsyncWebServer;` to avoid enum collisions with `WiFiManager` / `WebServer.h`.
+  * **ESP8266 (`#else`):** Keeps `ESP8266WebServer` (with direct `serializeJson(doc, client)` streaming) to avoid the ~3.7 KB heap overhead of `ESPAsyncWebServer`/`ESPAsyncTCP` that starves `/api/console/log` (`13312` B) and `/update` (4 KB sector buffer).
+  * **Deferred Mutations & `.gz` Assets:** Mutating web handlers (`saveConfig()`, MQTT reload, 1-Wire rescan) set pending flags executed in `serviceDeferredWebActions()` on `loop()`. `streamLittleFsFile()` automatically prefers `<path>.gz` when present (relying on `ESPAsyncWebServer` / `ESP8266WebServer` native gzip headers without duplicate `sendHeader`).
+* **Async MQTT Handshake:** MQTT connections MUST use a non-blocking TCP handshake (short initial timeout + background polling) to prevent loop freezes during network outages. On ESP32 Arduino 3.x, `wifiClient.connect(ip, port, 1500)` MUST use the 3-arg overload with an explicit millisecond timeout (the 2-arg overload ignores `setTimeout()` and blocks ~20–30 s on SYN timeout, tripping the 15 s `esp_task_wdt`).
 * **Stack Hardening:** Large JSON documents (>= 1KB) and MQTT publish buffers (`mqttbuffersize`) MUST be heap-allocated (`DynamicJsonDocument`, `new (std::nothrow)`) to prevent stack overflows on the fragile 4KB ESP8266 stack.
 * **Vendored `lib/OneWire`:** `OneWire` (`2.3.8`) is vendored in `lib/OneWire` with ESP8266 `IRAM_ATTR` (`CRIT_TIMING`), `10–200 µs` presence-window polling in `reset()`, 3-sample majority voting in `read_bit()`, and bus rise-time / `drivenLow` / search-failure diagnostics.
 * **120Hz Jitter-Free SSR Control:** High-frequency switching uses a 120Hz Timer1 ISR. Bresenham decisions happen every 2nd tick (60Hz). Gate pulses are deterministic (16.67ms) and handled entirely within the ISR to eliminate main-loop jitter.
@@ -78,7 +82,7 @@
 
 ### 3.7. Update & Build Management
 * **Build Stamping:** `set_build_version.py` MUST explicitly `touch` `lib/shared/app_state.cpp` to force recompilation and ensure every binary contains a fresh timestamp and git hash.
-* **Dual-Strategy OTA:** All sketches support `ArduinoOTA` (Push) and `ESP8266HTTPUpdateServer` (Web Upload).
+* **Dual-Strategy OTA:** All sketches support `ArduinoOTA` (Push) and HTTP `/update` upload (`Update.h` async upload handler on `ESPAsyncWebServer` for ESP32; `ESP8266HTTPUpdateServer` on ESP8266).
 * **Filesystem Synchronization (Mandatory Check):** Whenever firmware is updated or deployed, the developer/agent MUST check whether web UI assets or LittleFS files have changed and flash the LittleFS filesystem (`littlefs.bin` / `uploadfs`) in lockstep with the firmware to prevent UI/capability mismatches.
 * **HTTP Update Deployment:** When ArduinoOTA (port 8266) is blocked across routed subnets or firewalls, firmware and filesystem binaries can be deployed reliably via HTTP POST to `/update` (`curl -F "firmware=@firmware.bin" ...` or `curl -F "filesystem=@littlefs.bin" ...`).
 * **Sensor Diagnostics Reference:** For suspected sensor hardware failures or erratic readings passing CRC, consult [`DS18B20-FAILURE-ANALYSIS.md`](file:///home/joe-mcu/m/nodemcu-esp8266/DS18B20-FAILURE-ANALYSIS.md) for clone silicon ROM fingerprints and moisture ingress failure modes.
@@ -102,7 +106,7 @@
 * **GPIO 5 / GPIO 6:** Built-in I2C OLED (`SDA=5`, `SCL=6`, `0x3C`, `72x40` visible area).
 * **GPIO 8:** Onboard Status LED (Blue, active LOW).
 * **GPIO 9:** Force-Portal/Reconfig Button (`BOOT`).
-* **Partition Table:** `min_spiffs.csv` (1.9 MB OTA app slots + LittleFS); USB CDC enabled (`-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`).
+* **Partition Table:** `min_spiffs.csv` (1.9 MB OTA app slots + 128 KB LittleFS); USB CDC enabled (`-DARDUINO_USB_MODE=1 -DARDUINO_USB_CDC_ON_BOOT=1`). Devices previously flashed with `default.csv` (1.25 MB OTA slot) must be flashed once over USB to switch to `min_spiffs.csv` before OTAing the ~1.4 MB `ESPAsyncWebServer` image, and `index.html.gz` (~15.5 KB) should be used in LittleFS to leave headroom in 128 KB.
 
 ## 5. Safety & Integrity
 * **Reconfig Gateway:** Hold the FLASH button (GPIO0) during boot to force the WiFi/MQTT config portal.

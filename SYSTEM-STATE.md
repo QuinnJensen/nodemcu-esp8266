@@ -53,6 +53,10 @@ The project contains a modular shared library under `lib/shared` and four firmwa
     *   Added `lib/shared/platform_compat.h` and `#ifdef ESP32` / `#ifdef DISPLAY_72X40` support across `lib/shared` (`app_state`, `display_ui`, `metrics_server`, `mqtt_client`, `ota_update`, `sensor_bus`, `web_ui`, `wifi_portal`) and `lib/OneWire/OneWire.cpp` (ESP32 critical-section scoping in `reset()` and `measureBusRiseTimeUs()`), preserving all ESP8266 builds.
     *   Created `sketches/sensors_esp32c3/` sharing `data/`, `scripts/`, `mqtt_commands.*`, `mqtt_publish.*`, and `scheduler.*` via symlinks, using `U8g2` (`U8G2_SSD1306_72X40_ER_F_HW_I2C` on `SDA=5`, `SCL=6`), `min_spiffs.csv` partitions, and USB CDC serial.
     *   Backed up factory firmware (`firmware_backup_esp32c3_146393761E74.bin`), flashed firmware and LittleFS, and verified live Wi-Fi/MQTT/Web UI operation at `192.168.0.166`.
+*   **ESP32-C3 Async Web UI, Single-Sourced `WebReq` Abstraction & WDT Fix (`074e6be`):**
+    *   Fixed 15 s `esp_task_wdt` resets on ESP32-C3 caused by 2-arg `wifiClient.connect(ip, port)` ignoring `setTimeout(1500)` in `lib/shared/mqtt_client.cpp` (switched to 3-arg `connect(sResolvedIp, config.mqttPort, 1500)`).
+    *   Migrated ESP32 (`#ifdef ESP32`) to `ESPAsyncWebServer` + `AsyncTCP` with stream/heap throttling (`kMaxStreams = 2`, `kMinStreamHeap = 32768`) and async `/update` OTA, while keeping ESP8266 on `ESP8266WebServer` + `ESP8266HTTPUpdateServer` after verifying on `mbr` (`192.168.0.149`) that `ESPAsyncWebServer` reduces ESP8266 free heap from `~15.2 KB` to `~11.5 KB` (breaking `/api/console/log` and `/update`).
+    *   Added `WebReq` / `WebMethod` / `webOn()` / `webHasArg()` / `webArg()` / `webSend*()` in `lib/shared/web_ui.h` so all 4 sketch UIs stay single-sourced with zero `#ifdef`s, plus deferred config/scan execution in `serviceDeferredWebActions()` and `.gz` LittleFS serving (`index.html.gz`, `15,497` B).
 
 ## 4. Environment-Specific Commands
 To run PlatformIO commands from the project root directory:
