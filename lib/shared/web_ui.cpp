@@ -54,8 +54,11 @@ void webSendError(const char* msg, int code) {
 }
 
 static bool streamLittleFsFile(const char* path, const char* contentType) {
-  if (!LittleFS.exists(path)) return false;
-  File f = LittleFS.open(path, "r");
+  String gzPath = String(path) + ".gz";
+  bool useGz = LittleFS.exists(gzPath);
+  const char* openPath = useGz ? gzPath.c_str() : path;
+  if (!LittleFS.exists(openPath)) return false;
+  File f = LittleFS.open(openPath, "r");
   if (!f) return false;
   webServer.streamFile(f, contentType);
   f.close();
@@ -371,8 +374,7 @@ void startMainWebUi() {
       else if (path.endsWith(".svg"))  type = "image/svg+xml";
       else if (path.endsWith(".png"))  type = "image/png";
       else if (path.endsWith(".json")) type = "application/json";
-      File f = LittleFS.open(path, "r");
-      if (f) { webServer.streamFile(f, type); f.close(); return; }
+      if (streamLittleFsFile(path.c_str(), type.c_str())) return;
     }
     handleHomePage();
   });

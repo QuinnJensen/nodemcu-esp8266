@@ -214,7 +214,7 @@ void serviceMqttClient() {
         // On ESP32, WiFiClient::connect() closes the socket if it times out,
         // so give it enough time (1500ms) for a Wi-Fi SYN-ACK and branch on result.
         wifiClient.setTimeout(1500);
-        if (wifiClient.connect(sResolvedIp, config.mqttPort)) {
+        if (wifiClient.connect(sResolvedIp, config.mqttPort, 1500)) {
           wifiClient.setTimeout(1500);
           sState = MqttReconnectState::HANDSHAKING;
           sStateEnteredMs = now;
@@ -230,7 +230,7 @@ void serviceMqttClient() {
         // This is long enough to let the stack start the handshake,
         // but short enough to keep the UI spinner fluid.
         wifiClient.setTimeout(100);
-        bool started = wifiClient.connect(sResolvedIp, config.mqttPort);
+        (void)wifiClient.connect(sResolvedIp, config.mqttPort);
         
         // We poll for the remainder of the handshake in the next state.
         sState = MqttReconnectState::CONNECTING;
