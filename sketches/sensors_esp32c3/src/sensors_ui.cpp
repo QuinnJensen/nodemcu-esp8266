@@ -100,7 +100,7 @@ static bool sensorsHelp() {
 }
 
 // ── Sensor-specific routes ─────────────────────────────────────────────────
-static void handleApiTemps() {
+static void handleApiTemps(WebReq req) {
   DynamicJsonDocument doc(2048);
   if (!config.sensorNetworkEnabled) {
     doc["enabled"]         = false;
@@ -108,7 +108,7 @@ static void handleApiTemps() {
     doc["networkdetected"] = false;
     doc["simulated"]       = false;
     doc.createNestedArray("sensors");
-    webSendJsonDoc(doc);
+    webSendJsonDoc(req, doc);
     return;
   }
   doc["sensorcount"]        = sensorCount;
@@ -139,42 +139,42 @@ static void handleApiTemps() {
     diag["pres_end_us"] = oneWireBootDiag.presEndUs;
     diag["read_delay_us"] = oneWireBootDiag.readDelayUs;
   }
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiWater() {
+static void handleApiWater(WebReq req) {
   StaticJsonDocument<128> doc;
   doc["enabled"] = false;
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiScanSensors() {
+static void handleApiScanSensors(WebReq req) {
   if (!config.sensorNetworkEnabled) {
-    webSendError("sensor network feature is disabled", 400);
+    webSendError(req, "sensor network feature is disabled", 400);
     return;
   }
   webRequestSensorScan = true;
   setStatusMessage("scan queued", 1200);
-  webSendOk("scan queued");
+  webSendOk(req, "scan queued");
 }
 
-static void handlePostSensorRename() {
-  if (!webServer.hasArg("index") || !webServer.hasArg("name")) {
-    webSendError("missing index or name", 400); return;
+static void handlePostSensorRename(WebReq req) {
+  if (!webHasArg(req, "index") || !webHasArg(req, "name")) {
+    webSendError(req, "missing index or name", 400); return;
   }
-  uint8_t index1 = (uint8_t)webServer.arg("index").toInt();
-  String name = webServer.arg("name");
+  uint8_t index1 = (uint8_t)webArg(req, "index").toInt();
+  String name = webArg(req, "name");
   name.trim();
-  if (!setSensorNameByIndex(index1, name.c_str())) { webSendError("rename failed", 400); return; }
+  if (!setSensorNameByIndex(index1, name.c_str())) { webSendError(req, "rename failed", 400); return; }
   setStatusMessage("sensor renamed", 1500);
-  webSendOk("sensor renamed");
+  webSendOk(req, "sensor renamed");
 }
 
 static void sensorsRoutes() {
-  webServer.on("/api/temps",          HTTP_GET,  handleApiTemps);
-  webServer.on("/api/water",          HTTP_GET,  handleApiWater);
-  webServer.on("/api/sensors/scan",   HTTP_POST, handleApiScanSensors);
-  webServer.on("/api/sensors/rename", HTTP_POST, handlePostSensorRename);
+  webOn("/api/temps",          HTTP_GET,  handleApiTemps);
+  webOn("/api/water",          HTTP_GET,  handleApiWater);
+  webOn("/api/sensors/scan",   HTTP_POST, handleApiScanSensors);
+  webOn("/api/sensors/rename", HTTP_POST, handlePostSensorRename);
 }
 
 static void sensorsDeferred() {

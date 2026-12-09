@@ -1,5 +1,8 @@
 // metrics_server.cpp - shared Prometheus endpoint
 #include "metrics_server.h"
+#ifdef ESP32
+  #include <ESPAsyncWebServer.h>
+#endif
 #include "platform_compat.h"
 #include "app_state.h"
 #include "app_config.h"
@@ -77,6 +80,18 @@ void startMetricsServer() {
     metricsServer = nullptr;
   }
   metricsServer = new WebServerType(config.prometheusPort);
+#ifdef ESP32
+  metricsServer->on("/metrics", HTTP_GET, [](AsyncWebServerRequest* req) {
+    req->send(200, "text/plain; charset=utf-8", buildPrometheusMetrics());
+  });
+  metricsServer->on("/", HTTP_GET, [](AsyncWebServerRequest* req) {
+    req->send(200, "text/plain", "Prometheus metrics available at /metrics");
+  });
+  metricsServer->begin();
+}
+
+void serviceMetricsServer() {}
+#else
   metricsServer->on("/metrics", HTTP_GET, []() {
     metricsServer->send(200, "text/plain; charset=utf-8", buildPrometheusMetrics());
   });
@@ -89,3 +104,4 @@ void startMetricsServer() {
 void serviceMetricsServer() {
   if (metricsServer) metricsServer->handleClient();
 }
+#endif

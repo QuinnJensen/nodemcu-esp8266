@@ -131,23 +131,23 @@ static bool uhfHelp() {
 }
 
 // ── Custom routes ──────────────────────────────────────────────────────────
-static void handleApiProfilesGet() {
+static void handleApiProfilesGet(WebReq req) {
   StaticJsonDocument<3072> doc;
   appendProfilesToJson(doc);
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiCodesGet() {
+static void handleApiCodesGet(WebReq req) {
   StaticJsonDocument<4096> doc;
   appendCodesToJson(doc);
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiTxPost() {
-  if (!webServer.hasArg("id")) { webSendError("missing id", 400); return; }
-  String id = webServer.arg("id");
+static void handleApiTxPost(WebReq req) {
+  if (!webHasArg(req, "id")) { webSendError(req, "missing id", 400); return; }
+  String id = webArg(req, "id");
   int idx = findCodeIndexById(id.c_str());
-  if (idx < 0) { webSendError("code not found", 404); return; }
+  if (idx < 0) { webSendError(req, "code not found", 404); return; }
   // Defer to main loop tick — TX is blocking and should not run inside web handler
   StaticJsonDocument<256> q;
   q["command"] = "tx";
@@ -155,23 +155,23 @@ static void handleApiTxPost() {
   String s; serializeJson(q, s);
   webConsoleCommandPending = s;
   setStatusMessage(("tx " + id).c_str(), 1200);
-  webSendOk("tx queued");
+  webSendOk(req, "tx queued");
 }
 
 #ifdef SHARED_LIB_USE_ONEWIRE
-static void handleApiScanPost() {
+static void handleApiScanPost(WebReq req) {
   webRequestSensorScan = true;
   setStatusMessage("scan queued", 1200);
-  webSendOk("scan queued");
+  webSendOk(req, "scan queued");
 }
 #endif
 
 static void uhfRoutes() {
-  webServer.on("/api/profiles", HTTP_GET, handleApiProfilesGet);
-  webServer.on("/api/codes",    HTTP_GET, handleApiCodesGet);
-  webServer.on("/api/tx",       HTTP_POST, handleApiTxPost);
+  webOn("/api/profiles", HTTP_GET, handleApiProfilesGet);
+  webOn("/api/codes",    HTTP_GET, handleApiCodesGet);
+  webOn("/api/tx",       HTTP_POST, handleApiTxPost);
 #ifdef SHARED_LIB_USE_ONEWIRE
-  webServer.on("/api/sensors/scan", HTTP_POST, handleApiScanPost);
+  webOn("/api/sensors/scan", HTTP_POST, handleApiScanPost);
 #endif
 }
 

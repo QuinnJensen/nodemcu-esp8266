@@ -152,7 +152,7 @@ static bool sensorsHelp() {
 }
 
 // ── Sensor-specific routes ─────────────────────────────────────────────────
-static void handleApiTemps() {
+static void handleApiTemps(WebReq req) {
   DynamicJsonDocument doc(2048);
   if (!config.sensorNetworkEnabled) {
     doc["enabled"]         = false;
@@ -160,7 +160,7 @@ static void handleApiTemps() {
     doc["networkdetected"] = false;
     doc["simulated"]       = false;
     doc.createNestedArray("sensors");
-    webSendJsonDoc(doc);
+    webSendJsonDoc(req, doc);
     return;
   }
   doc["sensorcount"]        = sensorCount;
@@ -191,77 +191,77 @@ static void handleApiTemps() {
     diag["pres_end_us"] = oneWireBootDiag.presEndUs;
     diag["read_delay_us"] = oneWireBootDiag.readDelayUs;
   }
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiWater() {
+static void handleApiWater(WebReq req) {
   StaticJsonDocument<512> doc;
   if (!config.waterProbeEnabled) {
     doc["enabled"] = false;
-    webSendJsonDoc(doc);
+    webSendJsonDoc(req, doc);
     return;
   }
   appendWaterToJson(doc);
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiScanSensors() {
+static void handleApiScanSensors(WebReq req) {
   if (!config.sensorNetworkEnabled) {
-    webSendError("sensor network feature is disabled", 400);
+    webSendError(req, "sensor network feature is disabled", 400);
     return;
   }
   webRequestSensorScan = true;
   setStatusMessage("scan queued", 1200);
-  webSendOk("scan queued");
+  webSendOk(req, "scan queued");
 }
 
-static void handleApiSampleWater() {
+static void handleApiSampleWater(WebReq req) {
   if (!config.waterProbeEnabled) {
-    webSendError("water probe feature is disabled", 400);
+    webSendError(req, "water probe feature is disabled", 400);
     return;
   }
   webRequestWaterSample = true;
   setStatusMessage("water queued", 1200);
-  webSendOk("water sample queued");
+  webSendOk(req, "water sample queued");
 }
 
-static void handlePostWaterConfig() {
+static void handlePostWaterConfig(WebReq req) {
   bool ok = true;
-  if (webServer.hasArg("intervalms"))
-    ok &= setWaterIntervalMs((uint32_t)webServer.arg("intervalms").toInt());
+  if (webHasArg(req, "intervalms"))
+    ok &= setWaterIntervalMs((uint32_t)webArg(req, "intervalms").toInt());
   uint16_t vals[waterthresholdcount];
   const char* keys[waterthresholdcount] = {"t0","t1","t2"};
   bool haveAll = true;
   for (uint8_t i = 0; i < waterthresholdcount; i++) {
-    if (!webServer.hasArg(keys[i])) { haveAll = false; break; }
-    vals[i] = (uint16_t)webServer.arg(keys[i]).toInt();
+    if (!webHasArg(req, keys[i])) { haveAll = false; break; }
+    vals[i] = (uint16_t)webArg(req, keys[i]).toInt();
   }
   if (haveAll) ok &= setWaterThresholdsArray(vals, waterthresholdcount);
-  if (!ok) { webSendError("invalid water config", 400); return; }
+  if (!ok) { webSendError(req, "invalid water config", 400); return; }
   saveConfig();
   setStatusMessage("water cfg saved", 1500);
-  webSendOk("water config saved");
+  webSendOk(req, "water config saved");
 }
 
-static void handlePostSensorRename() {
-  if (!webServer.hasArg("index") || !webServer.hasArg("name")) {
-    webSendError("missing index or name", 400); return;
+static void handlePostSensorRename(WebReq req) {
+  if (!webHasArg(req, "index") || !webHasArg(req, "name")) {
+    webSendError(req, "missing index or name", 400); return;
   }
-  uint8_t index1 = (uint8_t)webServer.arg("index").toInt();
-  String name = webServer.arg("name");
+  uint8_t index1 = (uint8_t)webArg(req, "index").toInt();
+  String name = webArg(req, "name");
   name.trim();
-  if (!setSensorNameByIndex(index1, name.c_str())) { webSendError("rename failed", 400); return; }
+  if (!setSensorNameByIndex(index1, name.c_str())) { webSendError(req, "rename failed", 400); return; }
   setStatusMessage("sensor renamed", 1500);
-  webSendOk("sensor renamed");
+  webSendOk(req, "sensor renamed");
 }
 
 static void sensorsRoutes() {
-  webServer.on("/api/temps",          HTTP_GET,  handleApiTemps);
-  webServer.on("/api/water",          HTTP_GET,  handleApiWater);
-  webServer.on("/api/sensors/scan",   HTTP_POST, handleApiScanSensors);
-  webServer.on("/api/water/sample",   HTTP_POST, handleApiSampleWater);
-  webServer.on("/api/config/water",   HTTP_POST, handlePostWaterConfig);
-  webServer.on("/api/sensors/rename", HTTP_POST, handlePostSensorRename);
+  webOn("/api/temps",          HTTP_GET,  handleApiTemps);
+  webOn("/api/water",          HTTP_GET,  handleApiWater);
+  webOn("/api/sensors/scan",   HTTP_POST, handleApiScanSensors);
+  webOn("/api/water/sample",   HTTP_POST, handleApiSampleWater);
+  webOn("/api/config/water",   HTTP_POST, handlePostWaterConfig);
+  webOn("/api/sensors/rename", HTTP_POST, handlePostSensorRename);
 }
 
 // ── Deferred web actions for sensor/water ──────────────────────────────────

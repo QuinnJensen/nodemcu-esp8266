@@ -1,4 +1,5 @@
 // web_ui.cpp - shared web UI plumbing
+// ESP32 uses ESPAsyncWebServer; ESP8266 uses ESP8266WebServer to preserve RAM.
 #include "web_ui.h"
 #include <LittleFS.h>
 #include "platform_compat.h"
@@ -24,39 +25,83 @@ void setWebConsoleHelpFn(WebConsoleHelpFn fn) { sHelpFn   = fn; }
 void setWebExtraRoutesFn(WebExtraRoutesFn fn) { sRoutesFn = fn; }
 void setWebDeferredFn(WebDeferredFn fn)       { sDeferFn  = fn; }
 
-void webSendJsonDoc(JsonDocument& doc, int code) {
+static volatile bool webSaveConfigPending   = false;
+static volatile bool webMqttReloadPending   = false;
+static volatile bool webSensorRescanPending = false;
+static bool rebootPending = false;
+static unsigned long rebootRequestedMs = 0;
+
 #ifdef ESP32
+static const uint32_t kMinStreamHeap = 32768;
+static const uint8_t  kMaxStreams    = 2;
+static uint8_t sActiveStreams = 0;
+
+void webOn(const char* uri, WebMethod method, WebRouteFn fn) {
+  webServer.on(uri, method, [fn](AsyncWebServerRequest* r) { fn(r); });
+}
+
+bool webHasArg(WebReq req, const char* name) {
+  return req && name && (req->hasParam(name, true) || req->hasParam(name));
+}
+
+String webArg(WebReq req, const char* name) {
+  if (!req || !name) return String();
+  if (req->hasParam(name, true)) return req->getParam(name, true)->value();
+  if (req->hasParam(name))       return req->getParam(name)->value();
+  return String();
+}
+
+void webSendJsonDoc(WebReq req, JsonDocument& doc, int code) {
   String out;
   out.reserve(measureJson(doc) + 1);
   serializeJson(doc, out);
-  webServer.send(code, "application/json", out);
+  req->send(code, "application/json", out);
+}
+
+static bool streamLittleFsFile(WebReq req, const char* path, const char* contentType) {
+  String gzPath = String(path) + ".gz";
+  if (!LittleFS.exists(gzPath) && !LittleFS.exists(path)) return false;
+  if (sActiveStreams >= kMaxStreams || ESP.getFreeHeap() < kMinStreamHeap) {
+    AsyncWebServerResponse* res = req->beginResponse(503, "text/plain", "busy");
+    res->addHeader("Retry-After", "2");
+    req->send(res);
+    return true;
+  }
+  sActiveStreams = (uint8_t)(sActiveStreams + 1);
+  req->onDisconnect([]() {
+    if (sActiveStreams > 0) sActiveStreams = (uint8_t)(sActiveStreams - 1);
+  });
+  req->send(LittleFS, path, contentType);
+  return true;
+}
+
+static void webSendText(WebReq req, int code, const char* type, const char* body) {
+  req->send(code, type, body);
+}
 #else
+void webOn(const char* uri, WebMethod method, WebRouteFn fn) {
+  webServer.on(uri, method, [fn]() { fn(nullptr); });
+}
+
+bool webHasArg(WebReq, const char* name) {
+  return name && webServer.hasArg(name);
+}
+
+String webArg(WebReq, const char* name) {
+  return name ? webServer.arg(name) : String();
+}
+
+void webSendJsonDoc(WebReq, JsonDocument& doc, int code) {
   size_t len = measureJson(doc);
   webServer.setContentLength(len);
   webServer.send(code, "application/json", "");
   serializeJson(doc, webServer.client());
   yield();
-#endif
 }
 
-void webSendOk(const char* msg) {
-  StaticJsonDocument<192> doc;
-  doc["ok"] = true;
-  doc["message"] = msg ? msg : "ok";
-  webSendJsonDoc(doc);
-}
-
-void webSendError(const char* msg, int code) {
-  StaticJsonDocument<192> doc;
-  doc["ok"] = false;
-  doc["message"] = msg ? msg : "error";
-  webSendJsonDoc(doc, code);
-}
-
-static bool streamLittleFsFile(const char* path, const char* contentType) {
+static bool streamLittleFsFile(WebReq, const char* path, const char* contentType) {
   String gzPath = String(path) + ".gz";
-  bool useGz = LittleFS.exists(gzPath);
-  const char* openPath = useGz ? gzPath.c_str() : path;
+  const char* openPath = LittleFS.exists(gzPath) ? gzPath.c_str() : path;
   if (!LittleFS.exists(openPath)) return false;
   File f = LittleFS.open(openPath, "r");
   if (!f) return false;
@@ -66,12 +111,31 @@ static bool streamLittleFsFile(const char* path, const char* contentType) {
   return true;
 }
 
-static void handleHomePage() {
-  if (streamLittleFsFile("/index.html", "text/html; charset=utf-8")) return;
-  webServer.send(500, "text/plain", "index.html missing from LittleFS");
+static void webSendText(WebReq, int code, const char* type, const char* body) {
+  webServer.send(code, type, body);
+}
+#endif
+
+void webSendOk(WebReq req, const char* msg) {
+  StaticJsonDocument<192> doc;
+  doc["ok"] = true;
+  doc["message"] = msg ? msg : "ok";
+  webSendJsonDoc(req, doc, 200);
 }
 
-static void handleApiStatus() {
+void webSendError(WebReq req, const char* msg, int code) {
+  StaticJsonDocument<192> doc;
+  doc["ok"] = false;
+  doc["message"] = msg ? msg : "error";
+  webSendJsonDoc(req, doc, code);
+}
+
+static void handleHomePage(WebReq req) {
+  if (streamLittleFsFile(req, "/index.html", "text/html; charset=utf-8")) return;
+  webSendText(req, 500, "text/plain", "index.html missing from LittleFS");
+}
+
+static void handleApiStatus(WebReq req) {
   DynamicJsonDocument doc(2048);
   doc["id"]              = safeDeviceId();
   doc["ssid"]            = WiFi.SSID();
@@ -96,10 +160,10 @@ static void handleApiStatus() {
   String ts = currentTimestampString();
   if (ts.length()) doc["timestamp"] = ts;
   if (sStatusFn) sStatusFn(doc);
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiConfig() {
+static void handleApiConfig(WebReq req) {
   DynamicJsonDocument doc(2048);
   doc["mqtthost"]          = config.mqttHost;
   doc["mqttport"]          = config.mqttPort;
@@ -119,10 +183,10 @@ static void handleApiConfig() {
   topics["results"] = resultsTopic;
 
   if (sConfigFn) sConfigFn(doc);
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiFsList() {
+static void handleApiFsList(WebReq req) {
   DynamicJsonDocument doc(2048);
   JsonArray files = doc.createNestedArray("files");
 #ifdef ESP32
@@ -153,37 +217,34 @@ static void handleApiFsList() {
     f["size"] = dir.fileSize();
   }
 #endif
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiFsFile() {
-  if (!webServer.hasArg("path")) { webSendError("missing path", 400); return; }
-  String path = webServer.arg("path");
+static void handleApiFsFile(WebReq req) {
+  if (!webHasArg(req, "path")) { webSendError(req, "missing path", 400); return; }
+  String path = webArg(req, "path");
   if (!path.startsWith("/")) path = "/" + path;
-  if (!LittleFS.exists(path)) { webSendError("file not found", 404); return; }
-  File f = LittleFS.open(path, "r");
-  if (!f) { webSendError("open failed", 500); return; }
-  webServer.streamFile(f, "text/plain; charset=utf-8");
-  f.close();
-  yield();
+  if (!streamLittleFsFile(req, path.c_str(), "text/plain; charset=utf-8")) {
+    webSendError(req, "file not found", 404);
+  }
 }
 
-static void handleApiConsoleLog() {
+static void handleApiConsoleLog(WebReq req) {
   uint32_t afterSeq = 0;
-  if (webServer.hasArg("after"))
-    afterSeq = (uint32_t)webServer.arg("after").toInt();
+  if (webHasArg(req, "after"))
+    afterSeq = (uint32_t)webArg(req, "after").toInt();
   DynamicJsonDocument doc(13312);
   JsonArray entries = doc.createNestedArray("entries");
   uint32_t latestSeq = appendConsoleLogJson(entries, afterSeq);
   doc["seq"] = latestSeq;
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handlePostConsoleCommand() {
-  if (!webServer.hasArg("cmd")) { webSendError("missing cmd", 400); return; }
-  String cmd = webServer.arg("cmd");
+static void handlePostConsoleCommand(WebReq req) {
+  if (!webHasArg(req, "cmd")) { webSendError(req, "missing cmd", 400); return; }
+  String cmd = webArg(req, "cmd");
   cmd.trim();
-  if (!cmd.length()) { webSendError("empty command", 400); return; }
+  if (!cmd.length()) { webSendError(req, "empty command", 400); return; }
   consoleLog(CLOG_RX, ("[console] " + cmd).c_str());
   if (cmd.startsWith("/")) {
     if (cmd.equalsIgnoreCase("/help")) {
@@ -193,7 +254,7 @@ static void handlePostConsoleCommand() {
       consoleLog(CLOG_INFO, "  /clear  \xe2\x80\x94 clear the console display (UI only)");
       if (sHelpFn) sHelpFn();
       consoleLog(CLOG_INFO, "Or paste a raw JSON command, e.g. {\"command\":\"status\"}");
-      webSendOk("help sent");
+      webSendOk(req, "help sent");
       return;
     }
     if (cmd.equalsIgnoreCase("/status")) {
@@ -201,83 +262,81 @@ static void handlePostConsoleCommand() {
                              " uptime=" + (millis()/1000) + "s" +
                              " mqtt=" + (mqtt.connected() ? "up" : "down") +
                              " wifi=" + (WiFi.status()==WL_CONNECTED ? "up" : "down")).c_str());
-      webSendOk("status logged");
+      webSendOk(req, "status logged");
       return;
     }
-    if (cmd.equalsIgnoreCase("/clear")) { webSendOk("clear"); return; }
-    // Backward-compat: /word -> {"command":"word"}
+    if (cmd.equalsIgnoreCase("/clear")) { webSendOk(req, "clear"); return; }
     String word = cmd.substring(1);
     word.trim();
     if (word.length()) {
       webConsoleCommandPending = String("{\"command\":\"") + word + "\"}";
-      webSendOk("command queued");
+      webSendOk(req, "command queued");
       return;
     }
     consoleLog(CLOG_WARN, ("Unknown command: " + cmd).c_str());
-    webSendError(("Unknown command: " + cmd).c_str(), 400);
+    webSendError(req, ("Unknown command: " + cmd).c_str(), 400);
     return;
   }
-  // Bare-word shorthand or raw JSON: queue for dispatch via shared handler
   if (cmd.indexOf('{') < 0 && cmd.indexOf(' ') < 0) {
     webConsoleCommandPending = String("{\"command\":\"") + cmd + "\"}";
-    webSendOk("command queued");
+    webSendOk(req, "command queued");
     return;
   }
   webConsoleCommandPending = cmd;
-  webSendOk("command queued");
+  webSendOk(req, "command queued");
 }
 
-static void handlePostServicesConfig() {
+static void handlePostServicesConfig(WebReq req) {
   bool changed = false;
   bool mqttChanged = false;
-  if (webServer.hasArg("mqtthost"))          { bool c = setMqttHostValue(webServer.arg("mqtthost").c_str()); changed |= c; mqttChanged |= c; }
-  if (webServer.hasArg("mqttport"))          { bool c = setMqttPortValue((uint16_t)webServer.arg("mqttport").toInt()); changed |= c; mqttChanged |= c; }
-  if (webServer.hasArg("mcubasetopic"))      { bool c = setMcuBaseTopicValue(webServer.arg("mcubasetopic").c_str()); changed |= c; mqttChanged |= c; }
-  if (webServer.hasArg("sensorbasetopic"))   { bool c = setSensorBaseTopicValue(webServer.arg("sensorbasetopic").c_str()); changed |= c; mqttChanged |= c; }
-  if (webServer.hasArg("deviceid"))          { bool c = setDeviceIdValue(webServer.arg("deviceid").c_str()); changed |= c; mqttChanged |= c; }
-  if (webServer.hasArg("prometheusport"))    changed |= setPrometheusPortValue((uint16_t)webServer.arg("prometheusport").toInt());
-  
-  saveConfig();
-  if (mqttChanged) notifyMqttConfigChanged();
-  
+  if (webHasArg(req, "mqtthost"))          { bool c = setMqttHostValue(webArg(req, "mqtthost").c_str()); changed |= c; mqttChanged |= c; }
+  if (webHasArg(req, "mqttport"))          { bool c = setMqttPortValue((uint16_t)webArg(req, "mqttport").toInt()); changed |= c; mqttChanged |= c; }
+  if (webHasArg(req, "mcubasetopic"))      { bool c = setMcuBaseTopicValue(webArg(req, "mcubasetopic").c_str()); changed |= c; mqttChanged |= c; }
+  if (webHasArg(req, "sensorbasetopic"))   { bool c = setSensorBaseTopicValue(webArg(req, "sensorbasetopic").c_str()); changed |= c; mqttChanged |= c; }
+  if (webHasArg(req, "deviceid"))          { bool c = setDeviceIdValue(webArg(req, "deviceid").c_str()); changed |= c; mqttChanged |= c; }
+  if (webHasArg(req, "prometheusport"))    changed |= setPrometheusPortValue((uint16_t)webArg(req, "prometheusport").toInt());
+
+  webSaveConfigPending = true;
+  if (mqttChanged) webMqttReloadPending = true;
+
   setStatusMessage(changed ? "services saved" : "services unchanged", 1500);
-  webSendOk("services saved");
+  webSendOk(req, "services saved");
 }
 
-static void handlePostTimeConfig() {
-  if (!webServer.hasArg("timezone")) { webSendError("missing timezone", 400); return; }
-  String tz = webServer.arg("timezone");
+static void handlePostTimeConfig(WebReq req) {
+  if (!webHasArg(req, "timezone")) { webSendError(req, "missing timezone", 400); return; }
+  String tz = webArg(req, "timezone");
   tz.trim();
-  if (!tz.length()) { webSendError("timezone empty", 400); return; }
-  if (!setTimezoneValue(tz.c_str())) { webSendError("invalid timezone", 400); return; }
-  saveConfig();
+  if (!tz.length()) { webSendError(req, "timezone empty", 400); return; }
+  if (!setTimezoneValue(tz.c_str())) { webSendError(req, "invalid timezone", 400); return; }
+  webSaveConfigPending = true;
   setStatusMessage("tz saved", 1500);
   consoleLog(CLOG_INFO, (String("[cfg] timezone -> ") + config.timezone).c_str());
-  webSendOk("timezone saved");
+  webSendOk(req, "timezone saved");
 }
 
-static void handlePostDisplayConfig() {
-  if (!webServer.hasArg("led_enabled")) { webSendError("missing led_enabled", 400); return; }
-  String val = webServer.arg("led_enabled");
+static void handlePostDisplayConfig(WebReq req) {
+  if (!webHasArg(req, "led_enabled")) { webSendError(req, "missing led_enabled", 400); return; }
+  String val = webArg(req, "led_enabled");
   bool enabled = (val == "1" || val.equalsIgnoreCase("true"));
   setLedEnabled(enabled);
-  saveConfig();
+  webSaveConfigPending = true;
   setStatusMessage(enabled ? "LED enabled" : "LED disabled", 1500);
-  webSendOk(enabled ? "LED enabled" : "LED disabled");
+  webSendOk(req, enabled ? "LED enabled" : "LED disabled");
 }
 
-static void handlePostFeaturesConfig() {
+static void handlePostFeaturesConfig(WebReq req) {
   bool changed = false;
-  if (webServer.hasArg("water_probe_enabled")) {
-    String val = webServer.arg("water_probe_enabled");
+  if (webHasArg(req, "water_probe_enabled")) {
+    String val = webArg(req, "water_probe_enabled");
     bool enabled = (val == "1" || val.equalsIgnoreCase("true"));
     if (config.waterProbeEnabled != enabled) {
       config.waterProbeEnabled = enabled;
       changed = true;
     }
   }
-  if (webServer.hasArg("sensor_network_enabled")) {
-    String val = webServer.arg("sensor_network_enabled");
+  if (webHasArg(req, "sensor_network_enabled")) {
+    String val = webArg(req, "sensor_network_enabled");
     bool enabled = (val == "1" || val.equalsIgnoreCase("true"));
     if (config.sensorNetworkEnabled != enabled) {
       config.sensorNetworkEnabled = enabled;
@@ -285,8 +344,8 @@ static void handlePostFeaturesConfig() {
     }
   }
   bool simChanged = false;
-  if (webServer.hasArg("simulated_sensors_enabled")) {
-    String val = webServer.arg("simulated_sensors_enabled");
+  if (webHasArg(req, "simulated_sensors_enabled")) {
+    String val = webArg(req, "simulated_sensors_enabled");
     bool enabled = (val == "1" || val.equalsIgnoreCase("true"));
     if (config.simulatedSensorsEnabled != enabled) {
       config.simulatedSensorsEnabled = enabled;
@@ -295,29 +354,26 @@ static void handlePostFeaturesConfig() {
     }
   }
   if (changed) {
-    saveConfig();
+    webSaveConfigPending = true;
     setStatusMessage("features saved", 1500);
 #ifdef SHARED_LIB_USE_ONEWIRE
     if (simChanged && config.sensorNetworkEnabled) {
-      scanSensors(true);
+      webSensorRescanPending = true;
     }
 #endif
   }
-  webSendOk("features saved");
+  webSendOk(req, "features saved");
 }
 
-static bool rebootPending = false;
-static unsigned long rebootRequestedMs = 0;
-
-static void handlePostSystemReboot() {
+static void handlePostSystemReboot(WebReq req) {
   rebootPending = true;
   rebootRequestedMs = millis();
   setStatusMessage("rebooting...", 2000);
   consoleLog(CLOG_WARN, "[web] Reboot requested");
-  webSendOk("rebooting");
+  webSendOk(req, "rebooting");
 }
 
-static void handleApiWifiScan() {
+static void handleApiWifiScan(WebReq req) {
   DynamicJsonDocument doc(2048);
   doc["current_ssid"]  = WiFi.SSID();
   doc["current_bssid"] = WiFi.BSSIDstr();
@@ -326,12 +382,12 @@ static void handleApiWifiScan() {
   if (n == WIFI_SCAN_FAILED) {
     WiFi.scanNetworks(true);
     doc["scanning"] = true;
-    webSendJsonDoc(doc);
+    webSendJsonDoc(req, doc);
     return;
   }
   if (n == WIFI_SCAN_RUNNING) {
     doc["scanning"] = true;
-    webSendJsonDoc(doc);
+    webSendJsonDoc(req, doc);
     return;
   }
   doc["scanning"] = false;
@@ -344,50 +400,72 @@ static void handleApiWifiScan() {
     ap["channel"] = WiFi.channel(i);
   }
   WiFi.scanDelete();
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
+}
+
+static void handleStaticOrNotFound(WebReq req, const String& url) {
+  if (url.startsWith("/api/")) { webSendError(req, "not found", 404); return; }
+  String type = "text/plain";
+  if      (url.endsWith(".css"))  type = "text/css; charset=utf-8";
+  else if (url.endsWith(".js"))   type = "application/javascript; charset=utf-8";
+  else if (url.endsWith(".html")) type = "text/html; charset=utf-8";
+  else if (url.endsWith(".svg"))  type = "image/svg+xml";
+  else if (url.endsWith(".png"))  type = "image/png";
+  else if (url.endsWith(".json")) type = "application/json";
+  if (streamLittleFsFile(req, url.c_str(), type.c_str())) return;
+  handleHomePage(req);
 }
 
 void startMainWebUi() {
-  webServer.on("/",           HTTP_GET, handleHomePage);
-  webServer.on("/index.html", HTTP_GET, handleHomePage);
-  webServer.on("/api/status",          HTTP_GET,  handleApiStatus);
-  webServer.on("/api/config",          HTTP_GET,  handleApiConfig);
-  webServer.on("/api/fs/list",         HTTP_GET,  handleApiFsList);
-  webServer.on("/api/fs/file",         HTTP_GET,  handleApiFsFile);
-  webServer.on("/api/console/log",     HTTP_GET,  handleApiConsoleLog);
-  webServer.on("/api/console/command", HTTP_POST, handlePostConsoleCommand);
-  webServer.on("/api/config/services", HTTP_POST, handlePostServicesConfig);
-  webServer.on("/api/config/display",  HTTP_POST, handlePostDisplayConfig);
-  webServer.on("/api/config/features", HTTP_POST, handlePostFeaturesConfig);
-  webServer.on("/api/config/time",     HTTP_POST, handlePostTimeConfig);
-  webServer.on("/api/system/reboot",   HTTP_POST, handlePostSystemReboot);
-  webServer.on("/api/wifi/scan",       HTTP_GET,  handleApiWifiScan);
+  webOn("/",                    HTTP_GET,  handleHomePage);
+  webOn("/index.html",          HTTP_GET,  handleHomePage);
+  webOn("/api/status",          HTTP_GET,  handleApiStatus);
+  webOn("/api/config",          HTTP_GET,  handleApiConfig);
+  webOn("/api/fs/list",         HTTP_GET,  handleApiFsList);
+  webOn("/api/fs/file",         HTTP_GET,  handleApiFsFile);
+  webOn("/api/console/log",     HTTP_GET,  handleApiConsoleLog);
+  webOn("/api/console/command", HTTP_POST, handlePostConsoleCommand);
+  webOn("/api/config/services", HTTP_POST, handlePostServicesConfig);
+  webOn("/api/config/display",  HTTP_POST, handlePostDisplayConfig);
+  webOn("/api/config/features", HTTP_POST, handlePostFeaturesConfig);
+  webOn("/api/config/time",     HTTP_POST, handlePostTimeConfig);
+  webOn("/api/system/reboot",   HTTP_POST, handlePostSystemReboot);
+  webOn("/api/wifi/scan",       HTTP_GET,  handleApiWifiScan);
   if (sRoutesFn) sRoutesFn();
-  webServer.onNotFound([]() {
-    if (webServer.uri().startsWith("/api/")) { webSendError("not found", 404); return; }
-    if (LittleFS.exists(webServer.uri())) {
-      String path = webServer.uri();
-      String type = "text/plain";
-      if      (path.endsWith(".css"))  type = "text/css; charset=utf-8";
-      else if (path.endsWith(".js"))   type = "application/javascript; charset=utf-8";
-      else if (path.endsWith(".html")) type = "text/html; charset=utf-8";
-      else if (path.endsWith(".svg"))  type = "image/svg+xml";
-      else if (path.endsWith(".png"))  type = "image/png";
-      else if (path.endsWith(".json")) type = "application/json";
-      if (streamLittleFsFile(path.c_str(), type.c_str())) return;
-    }
-    handleHomePage();
-  });
 #ifdef ESP32
-  webServer.enableDelay(false);
+  webServer.onNotFound([](AsyncWebServerRequest* req) {
+    handleStaticOrNotFound(req, req->url());
+  });
+#else
+  webServer.onNotFound([]() {
+    handleStaticOrNotFound(nullptr, webServer.uri());
+  });
 #endif
   webServer.begin();
 }
 
-void serviceMainWebUi() { webServer.handleClient(); }
+void serviceMainWebUi() {
+#ifndef ESP32
+  webServer.handleClient();
+#endif
+}
 
 void serviceDeferredWebActions() {
   if (sDeferFn) sDeferFn();
+  if (webSaveConfigPending) {
+    webSaveConfigPending = false;
+    saveConfig();
+  }
+  if (webMqttReloadPending) {
+    webMqttReloadPending = false;
+    notifyMqttConfigChanged();
+  }
+#ifdef SHARED_LIB_USE_ONEWIRE
+  if (webSensorRescanPending) {
+    webSensorRescanPending = false;
+    scanSensors(true);
+  }
+#endif
   if (webConsoleCommandPending.length()) {
     String cmd = webConsoleCommandPending;
     webConsoleCommandPending = "";

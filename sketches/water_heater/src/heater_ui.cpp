@@ -159,39 +159,39 @@ static bool heaterHelp() {
 }
 
 // ── Custom routes ──────────────────────────────────────────────────────────
-static void handleApiPowerPost() {
-  if (!webServer.hasArg("percent") && !webServer.hasArg("power_percent")) {
-    webSendError("missing percent", 400); return;
+static void handleApiPowerPost(WebReq req) {
+  if (!webHasArg(req, "percent") && !webHasArg(req, "power_percent")) {
+    webSendError(req, "missing percent", 400); return;
   }
-  int pct = webServer.hasArg("percent")
-            ? webServer.arg("percent").toInt()
-            : webServer.arg("power_percent").toInt();
+  int pct = webHasArg(req, "percent")
+            ? webArg(req, "percent").toInt()
+            : webArg(req, "power_percent").toInt();
   pct = constrain(pct, 0, 100);
   updatePowerValues(pct);
   lastCommandMs = millis();
   setStatusMessage(("power " + String(pct) + "%").c_str(), 1500);
-  webSendOk("power set");
+  webSendOk(req, "power set");
 }
 
-static void handleApiHeaterStatus() {
+static void handleApiHeaterStatus(WebReq req) {
   StaticJsonDocument<1024> doc;
   appendHeaterStateToJson(doc);
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiCalPost() {
-  if (!webServer.hasArg("actual_power_watts")) { webSendError("missing actual_power_watts", 400); return; }
-  float w = webServer.arg("actual_power_watts").toFloat();
-  if (handleCalibrationRequest(w)) { webSendOk("cal stored"); } else { webSendError("cal failed", 400); }
+static void handleApiCalPost(WebReq req) {
+  if (!webHasArg(req, "actual_power_watts")) { webSendError(req, "missing actual_power_watts", 400); return; }
+  float w = webArg(req, "actual_power_watts").toFloat();
+  if (handleCalibrationRequest(w)) { webSendOk(req, "cal stored"); } else { webSendError(req, "cal failed", 400); }
 }
 
-static void handleApiCalPurge() {
+static void handleApiCalPurge(WebReq req) {
   purgeCalibrationFile();
-  webSendOk("cal purged");
+  webSendOk(req, "cal purged");
 }
 
 #ifdef SHARED_LIB_USE_ONEWIRE
-static void handleApiTemps() {
+static void handleApiTemps(WebReq req) {
   DynamicJsonDocument doc(2048);
   doc["sensorcount"]        = sensorCount;
   doc["simulated"]          = useFakeSensors;
@@ -207,37 +207,37 @@ static void handleApiTemps() {
     if (isnan(sensorTempsC[i])) s["tempc"] = nullptr;
     else s["tempc"] = sensorTempsC[i];
   }
-  webSendJsonDoc(doc);
+  webSendJsonDoc(req, doc);
 }
 
-static void handleApiScanPost() {
+static void handleApiScanPost(WebReq req) {
   webRequestSensorScan = true;
   setStatusMessage("scan queued", 1200);
-  webSendOk("scan queued");
+  webSendOk(req, "scan queued");
 }
 
-static void handlePostSensorRename() {
-  if (!webServer.hasArg("index") || !webServer.hasArg("name")) {
-    webSendError("missing index or name", 400); return;
+static void handlePostSensorRename(WebReq req) {
+  if (!webHasArg(req, "index") || !webHasArg(req, "name")) {
+    webSendError(req, "missing index or name", 400); return;
   }
-  uint8_t index1 = (uint8_t)webServer.arg("index").toInt();
-  String name = webServer.arg("name");
+  uint8_t index1 = (uint8_t)webArg(req, "index").toInt();
+  String name = webArg(req, "name");
   name.trim();
-  if (!setSensorNameByIndex(index1, name.c_str())) { webSendError("rename failed", 400); return; }
+  if (!setSensorNameByIndex(index1, name.c_str())) { webSendError(req, "rename failed", 400); return; }
   setStatusMessage("sensor renamed", 1500);
-  webSendOk("sensor renamed");
+  webSendOk(req, "sensor renamed");
 }
 #endif
 
 static void heaterRoutes() {
-  webServer.on("/api/heater/status", HTTP_GET,  handleApiHeaterStatus);
-  webServer.on("/api/heater/power",  HTTP_POST, handleApiPowerPost);
-  webServer.on("/api/heater/calibrate", HTTP_POST, handleApiCalPost);
-  webServer.on("/api/heater/calibrate/purge", HTTP_POST, handleApiCalPurge);
+  webOn("/api/heater/status", HTTP_GET,  handleApiHeaterStatus);
+  webOn("/api/heater/power",  HTTP_POST, handleApiPowerPost);
+  webOn("/api/heater/calibrate", HTTP_POST, handleApiCalPost);
+  webOn("/api/heater/calibrate/purge", HTTP_POST, handleApiCalPurge);
 #ifdef SHARED_LIB_USE_ONEWIRE
-  webServer.on("/api/temps",          HTTP_GET,  handleApiTemps);
-  webServer.on("/api/sensors/scan",   HTTP_POST, handleApiScanPost);
-  webServer.on("/api/sensors/rename", HTTP_POST, handlePostSensorRename);
+  webOn("/api/temps",          HTTP_GET,  handleApiTemps);
+  webOn("/api/sensors/scan",   HTTP_POST, handleApiScanPost);
+  webOn("/api/sensors/rename", HTTP_POST, handlePostSensorRename);
 #endif
 }
 

@@ -2,6 +2,7 @@
 #include "ota_update.h"
 #include <ArduinoOTA.h>
 #ifdef ESP32
+  #include <ESPAsyncWebServer.h>
   #include <Update.h>
 #else
   #include <ESP8266HTTPUpdateServer.h>
@@ -12,6 +13,10 @@
 #include "util.h"
 
 static OtaNotifyFn sStartCb = nullptr;
+#ifdef ESP32
+static volatile bool sOtaRebootPending = false;
+static unsigned long sOtaRebootMs = 0;
+#endif
 
 void setOtaStartCallback(OtaNotifyFn fn) { sStartCb = fn; }
 
@@ -58,41 +63,50 @@ void initOtaUpdate() {
   // 2. Setup Web Update Server (Web Upload)
   // Registers /update path on the shared webServer
 #ifdef ESP32
-  webServer.on("/update", HTTP_GET, []() {
-    webServer.send(200, "text/html",
+  webServer.on("/update", HTTP_GET, [](AsyncWebServerRequest* req) {
+    req->send(200, "text/html",
       "<!DOCTYPE html><html><body>"
       "<h3>ESP32 OTA Update</h3>"
       "<form method='POST' action='/update' enctype='multipart/form-data'>"
       "<input type='file' name='firmware'><input type='submit' value='Update Firmware'>"
       "</form></body></html>");
   });
-  webServer.on("/update", HTTP_POST, []() {
-    bool ok = !Update.hasError();
-    webServer.sendHeader("Connection", "close");
-    webServer.send(ok ? 200 : 500, "text/plain", ok ? "OK\n" : "FAIL\n");
-    delay(250);
-    if (ok) ESP.restart();
-  }, []() {
-    HTTPUpload& upload = webServer.upload();
-    if (upload.status == UPLOAD_FILE_START) {
-      if (sStartCb) sStartCb();
-      int cmd = (upload.name == "filesystem" || upload.filename.indexOf("littlefs") >= 0) ? U_SPIFFS : U_FLASH;
-      showOtaProgress(cmd == U_SPIFFS ? "Filesystem" : "Sketch", 0, 100);
-      if (!Update.begin(UPDATE_SIZE_UNKNOWN, cmd)) {
-        Update.printError(Serial);
+  webServer.on(
+    "/update",
+    HTTP_POST,
+    [](AsyncWebServerRequest* req) {
+      bool ok = !Update.hasError();
+      AsyncWebServerResponse* res = req->beginResponse(ok ? 200 : 500, "text/plain", ok ? "OK\n" : "FAIL\n");
+      res->addHeader("Connection", "close");
+      req->send(res);
+      if (ok) {
+        sOtaRebootPending = true;
+        sOtaRebootMs = millis();
       }
-    } else if (upload.status == UPLOAD_FILE_WRITE) {
-      if (Update.write(upload.buf, upload.currentSize) != upload.currentSize) {
-        Update.printError(Serial);
+    },
+    [](AsyncWebServerRequest* req, String filename, size_t index, uint8_t* data, size_t len, bool final) {
+      if (!index) {
+        if (sStartCb) sStartCb();
+        int cmd = (filename.indexOf("littlefs") >= 0 || filename.indexOf("spiffs") >= 0) ? U_SPIFFS : U_FLASH;
+        showOtaProgress(cmd == U_SPIFFS ? "Filesystem" : "Sketch", 0, 100);
+        if (!Update.begin(UPDATE_SIZE_UNKNOWN, cmd)) {
+          Update.printError(Serial);
+        }
       }
-    } else if (upload.status == UPLOAD_FILE_END) {
-      if (Update.end(true)) {
-        showOtaProgress("Complete!", 100, 100);
-      } else {
-        Update.printError(Serial);
+      if (len) {
+        if (Update.write(data, len) != len) {
+          Update.printError(Serial);
+        }
+      }
+      if (final) {
+        if (Update.end(true)) {
+          showOtaProgress("Complete!", 100, 100);
+        } else {
+          Update.printError(Serial);
+        }
       }
     }
-  });
+  );
 #else
   httpUpdater.setup(&webServer);
 #endif
@@ -102,4 +116,10 @@ void initOtaUpdate() {
 
 void serviceOtaUpdate() {
   ArduinoOTA.handle();
+#ifdef ESP32
+  if (sOtaRebootPending && (millis() - sOtaRebootMs >= 250)) {
+    sOtaRebootPending = false;
+    ESP.restart();
+  }
+#endif
 }

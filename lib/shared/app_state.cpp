@@ -1,4 +1,7 @@
 #include "app_state.h"
+#ifdef ESP32
+  #include <ESPAsyncWebServer.h>
+#endif
 
 #ifndef BUILD_VERSION
   #define BUILD_VERSION "dev"

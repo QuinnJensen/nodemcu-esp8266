@@ -3,8 +3,8 @@
 
 #ifdef ESP32
   #include <WiFi.h>
-  #include <WebServer.h>
-  using WebServerType = WebServer;
+  class AsyncWebServer;
+  using WebServerType = AsyncWebServer;
 
   inline String getChipIdHex() {
     return String((uint32_t)(ESP.getEfuseMac() & 0xFFFFFFFFUL), HEX);
