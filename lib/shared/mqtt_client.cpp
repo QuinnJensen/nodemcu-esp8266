@@ -6,6 +6,7 @@
 #include "app_config.h"
 #include "util.h"
 #include "console_log.h"
+#include "ha_discovery.h"
 
 static MqttPublishLogger sPublishLogger = nullptr;
 void setMqttPublishLogger(MqttPublishLogger fn) { sPublishLogger = fn; }
@@ -157,6 +158,9 @@ static bool runMqttHandshake() {
 
   _setStatus("broker connected", 2000);
   if (sConnectedHandler) sConnectedHandler();
+#ifdef SHARED_LIB_USE_ONEWIRE
+  publishHaSensorDiscovery();
+#endif
   return true;
 }
 
@@ -165,6 +169,9 @@ void initMqttClient() {
   mqtt.setServer(config.mqttHost, config.mqttPort);
   mqtt.setCallback(mqttCallback);
   mqtt.setBufferSize(mqttbuffersize);
+#ifdef ESP32
+  mqtt.setSocketTimeout(3);
+#endif
   enterIdle();
 }
 

@@ -99,7 +99,7 @@ void setup() {
   wifiDisableSleep();
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  WiFi.setTxPower(WIFI_POWER_13dBm);
 
   initDisplayUi();
   registerSensorsUiHooks();
@@ -141,7 +141,7 @@ void setup() {
   wifiDisableSleep();
   WiFi.setScanMethod(WIFI_ALL_CHANNEL_SCAN);
   WiFi.setSortMethod(WIFI_CONNECT_AP_BY_SIGNAL);
-  WiFi.setTxPower(WIFI_POWER_8_5dBm);
+  WiFi.setTxPower(WIFI_POWER_13dBm);
 
   startMainWebUi();
   startMetricsServer();
